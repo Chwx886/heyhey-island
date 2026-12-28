@@ -16,7 +16,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-of
 #views{position:fixed;inset:0}
 .v{position:absolute;overflow:hidden;touch-action:none}
 .v+.v{box-shadow:0 0 0 3px var(--paper)}
-.goal{position:absolute;top:10px;left:10px;right:10px;margin:auto;width:fit-content;max-width:min(440px,calc(100% - 120px));background:var(--paper);border-radius:14px;padding:7px 14px;text-align:center;font-weight:600;font-size:15px;line-height:1.35;pointer-events:none}
+.goal{position:absolute;top:10px;left:10px;right:10px;margin:auto;width:fit-content;max-width:min(440px,calc(100% - 190px));background:var(--paper);border-radius:14px;padding:7px 14px;text-align:center;font-weight:600;font-size:15px;line-height:1.35;pointer-events:none}
 .code{position:absolute;top:74px;left:0;right:0;display:flex;justify-content:center;gap:6px;pointer-events:none}
 .code canvas{width:52px;height:52px;border-radius:12px;background:var(--paper)}
 .tag,.bub{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;will-change:transform}
@@ -36,8 +36,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-of
 #stars{background:var(--ink);color:#fff;border-radius:10px;padding:2px 10px;font-weight:700;font-size:14px}
 #toast{position:fixed;left:0;right:0;top:34%;margin:auto;width:fit-content;max-width:86%;text-align:center;font:400 clamp(26px,6vw,46px)/1.2 "ZCOOL KuaiLe","PingFang SC",sans-serif;color:#fff;background:var(--coral);border-radius:20px;padding:12px 28px;pointer-events:none;opacity:0;transform:scale(.8);transition:.3s}
 #toast.on{opacity:1;transform:none}
-#menu{position:fixed;inset:0;overflow:auto;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:22px clamp(16px,5vw,64px) 30px;touch-action:pan-y}
-#menu h1{margin:0 0 4px;font:400 clamp(64px,14vw,132px)/1 "ZCOOL KuaiLe","PingFang SC",sans-serif;color:var(--paper);text-shadow:0 5px 0 var(--ink)}
+#menu{position:fixed;inset:0;overflow:auto;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;padding:22px clamp(16px,5vw,64px) 30px;touch-action:pan-y}
+#menu h1{margin:auto 0 4px;font:400 clamp(64px,14vw,132px)/1 "ZCOOL KuaiLe","PingFang SC",sans-serif;color:var(--paper);text-shadow:0 5px 0 var(--ink)}
 #menu .sub{margin:0 0 16px;background:var(--paper);border-radius:12px;padding:6px 14px;font-weight:600;max-width:560px}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px}
 .big{min-height:60px;font-size:19px;padding:10px 24px}
@@ -46,7 +46,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-of
 #keys b{color:#b83b1e}#net .row{margin:8px 0 0}#net button{background:var(--sun)}
 .small button{font-size:14px;background:rgba(255,248,230,.86)}
 
-.low .say4{bottom:12px;right:176px}.low .say4 button,.low .say4 input{min-height:38px;height:38px;padding:0 12px}
+.low .goal{font-size:13px;line-height:1.3;padding:5px 10px}.low .say4{top:92px;bottom:auto;left:8px;right:8px;margin:auto;width:auto;max-width:440px;grid-template-columns:repeat(4,1fr)}.low .code:not([hidden])~.say4{top:132px}
+.low .say4 button{padding:0 4px;font-size:14px;line-height:1.15}.low .say4 input{grid-column:1/-1}
+@media (max-height:480px){#menu{padding-top:12px;padding-bottom:14px}#menu h1{font-size:min(64px,15vh)}#menu .sub{margin-bottom:8px}#menu .big{min-height:46px;padding:6px 20px}#keys{padding:6px 14px;font-size:14px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <canvas id="gl"></canvas>
@@ -200,7 +202,8 @@ const lampM=new T.MeshBasicMaterial({color:0x6c7a8c});add(new T.CylinderGeometry
 const ray=new T.Group();ray.position.set(TOWER[0],TY+14.2,TOWER[1]);S.add(ray);for(const s of[1,-1]){const g=new T.ConeGeometry(7,70,14,1,true);g.translate(0,-35,0);g.rotateZ(s*Math.PI/2);add(g,new T.MeshBasicMaterial({color:0xfff0b0,transparent:true,opacity:.16,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,fog:false}),0,0,0,ray,false)}
 const lamps=[-2.4,0,2.4].map(s=>{const x=TOWER[0]+s,z=TOWER[1]+6.2+(s?-.8:0),y=H(x,z);if(s)add(new T.CylinderGeometry(.09,.12,2,6),mat(0x24304a),x,y+.9,z);const m=new T.MeshBasicMaterial({color:0x6c7a8c});add(new T.OctahedronGeometry(.42),m,x,s?y+2.2:TY+3.2,s?z:TOWER[1]+2.6,S,false);return m});
 // goal beams, stars
-const beams=[0,1].map(()=>{const g=new T.CylinderGeometry(1.3,1.3,26,16,1,true);g.translate(0,13,0);const o=add(g,new T.MeshBasicMaterial({color:0xfff2a8,transparent:true,opacity:.26,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,fog:false}),0,-99,0,S,false);return o});
+const beamA=(()=>{const c=document.createElement('canvas');c.width=1;c.height=64;const g=c.getContext('2d'),q=g.createLinearGradient(0,0,0,64);q.addColorStop(0,'#000');q.addColorStop(1,'#fff');g.fillStyle=q;g.fillRect(0,0,1,64);return new T.CanvasTexture(c)})();
+const beams=[0,1].map(()=>{const g=new T.CylinderGeometry(1.3,1.3,26,16,1,true);g.translate(0,13,0);const o=add(g,new T.MeshBasicMaterial({color:0xffdf6b,alphaMap:beamA,transparent:true,opacity:.45,depthWrite:false,side:T.DoubleSide,fog:false}),0,-99,0,S,false);return o});
 const starG=(()=>{const s=new T.Shape();for(let i=0;i<10;i++){const a=i*Math.PI/5+Math.PI/2,r=i%2?.26:.6;s[i?'lineTo':'moveTo'](r*Math.cos(a),r*Math.sin(a))}const g=new T.ExtrudeGeometry(s,{depth:.2,bevelEnabled:false});g.translate(0,0,-.1);return g})();
 const starO=STARS.map(p=>add(starG,mat(0xffd23a,{emissive:0xffb400,emissiveIntensity:.6}),p[0],H(...p)+1.3,p[1],S,false));
 // fireworks and sparkles
@@ -373,7 +376,7 @@ function tick(dt){time+=dt;light(dt);
  stones.forEach((s,i)=>{s.fl=Math.max(0,s.fl-dt*2);s.m.emissiveIntensity=Math.max(s.fl,st.done&1||st.seq.includes(i)?.45:0)});
  bells.forEach(b=>{b.fl=Math.max(0,b.fl-dt*.6);b.g.rotation.z=Math.sin(time*9)*.5*b.fl;b.m.emissiveIntensity=Math.max(b.fl*.8,st.done&4?.3:0)});
  lamps.forEach((m,i)=>m.color.set(st.done>>i&1?0xffd76a:0x6c7a8c));const lit=st.done&8;lampM.color.set(lit?0xfff2b0:0x6c7a8c);ray.visible=!!lit;ray.rotation.y=time*.5;
- const B=mode==='menu'?[]:beamAt();beams.forEach((b,i)=>{b.visible=!!B[i]&&!P.some(p=>p.loc&&near(p,B[i],5));if(B[i]){b.position.set(B[i][0],H(...B[i]),B[i][1]);b.material.opacity=.15+Math.sin(time*2.5+i)*.06}});
+ const B=mode==='menu'?[]:beamAt();beams.forEach((b,i)=>{b.visible=!!B[i]&&!P.some(p=>p.loc&&near(p,B[i],5));if(B[i]){b.position.set(B[i][0],H(...B[i]),B[i][1]);b.material.opacity=.45+Math.sin(time*2.5+i)*.12}});
  starO.forEach((s,i)=>{s.visible=!(st.stars>>i&1);s.rotation.y=time*1.6+i;s.position.y=H(...STARS[i])+1.3+Math.sin(time*2+i)*.15});
  if(show>0){show-=dt;ft-=dt;if(ft<=0){ft=.45;burst(TOWER[0]+(Math.random()-.5)*40,TY+18+Math.random()*14,TOWER[1]-6+Math.random()*14,70,11,[0xffd23a,0xff6f59,0x6fe0ff,0xb58cff,0x8cff9a][Math.floor(Math.random()*5)]);snd(90,.5,'triangle',.12,40)}}
  for(let j=0;j<FN;j++){const v=fV[j];if(!v)continue;v.l-=dt;if(v.l<=0){fP[j*3+1]=-999;fV[j]=null;continue}v.y-=4*dt;fP[j*3]+=v.x*dt;fP[j*3+1]+=v.y*dt;fP[j*3+2]+=v.z*dt}fg.attributes.position.needsUpdate=fg.attributes.color.needsUpdate=true;
