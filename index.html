@@ -64,6 +64,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-of
  <div class="row small"><button id="lang">English</button><button id="reset"></button></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="voices.js"></script>
 <script>
 {
 /* ---------- words ---------- */
@@ -250,11 +251,32 @@ function handle(k){const i=+k[1];
  if(k[0]==='s'&&!(st.done&1)&&i<5){const c=code();if(c[st.seq.length]===i){st.seq=[...st.seq,i];if(st.seq.length===4)st.done|=1}else{st.seq=[];st.f++}}
  if(k[0]==='b'&&!(st.done&4)&&i<2){ringT[i]=time;if(Math.abs(ringT[0]-ringT[1])<1.3){ringT[0]=ringT[1]=-9;st.bells++;if(st.bells>=3)st.done|=4}}
  save()}
-function speak(p,s){p.say=String(s).slice(0,40);p.sayT=4.5;p.sayN++;p.wave=.8;snd(p.kind==='Cat'?760:360,.16,'triangle',.12,p.kind==='Cat'?980:300)}
+function speak(p,s){p.say=String(s).slice(0,40);p.sayT=4.5;p.sayN++;p.wave=.8;voice(p,p.say)}
 function garble(s,d,n){if(d<18)return s;const q=cl((d-18)/34,0,1);let o='',k=n*31+7;for(const c of s){k=(k*137+c.codePointAt(0))%997;o+=k/997<q*.95?'·':c}return o}
 
 /* ---------- sound ---------- */
-let ac;const audio=()=>{try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch(e){}};
+let ac,hush;const audio=()=>{try{
+ if(!ac){try{navigator.audioSession.type='playback'}catch(e){}
+  ac=new(window.AudioContext||webkitAudioContext)();loadVoices();
+  try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}}
+ if(ac.state!=='running')ac.resume();
+ // iPhones mute web audio while the silent switch is on, unless a media element is playing
+ if(touch){hush=hush||Object.assign(new Audio(silence()),{loop:true});if(hush.paused)hush.play().catch(()=>{})}}catch(e){}};
+function silence(){const n=8000,b=new Uint8Array(44+n).fill(128),d=new DataView(b.buffer),w=(o,s)=>[...s].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+ w(0,'RIFF');d.setUint32(4,36+n,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,8000,true);d.setUint32(28,8000,true);d.setUint16(32,1,true);d.setUint16(34,8,true);w(36,'data');d.setUint32(40,n,true);return URL.createObjectURL(new Blob([b],{type:'audio/wav'}))}
+for(const e of['pointerup','touchend','click','keydown'])addEventListener(e,()=>{if(mode!=='menu')audio()},true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&hush)hush.pause()});
+/* recorded shouts (voices.js); typed words use the device's own reading voice */
+const clips={};
+function loadVoices(){const V=window.VOICES||{};for(const k in V)for(const l in V[k])V[k][l].forEach((b,i)=>{const a=Uint8Array.from(atob(b),c=>c.charCodeAt(0));ac.decodeAudioData(a.buffer,r=>clips[k+l+i]=r,()=>{})})}
+function babble(p,s,v){[...s].slice(0,10).forEach((c,i)=>setTimeout(()=>{const f=(p.kind==='Cat'?620:260)*(1+c.codePointAt(0)%7/14);snd(f,.12,'triangle',.3*v,f*1.25)},i*110))}
+function voice(p,s){if(!ac||mode==='menu')return;
+ const me=P.find(q=>q.loc),v=p.loc||!me?1:lerp(1,.25,cl(Math.hypot(p.x-me.x,p.z-me.z)/60,0,1));
+ for(const l of['zh','en']){const i=TXT[l].says.indexOf(s),b=clips[p.kind+l+i];if(b){try{p.src?.stop()}catch(e){}const o=p.src=ac.createBufferSource(),g=ac.createGain();o.buffer=b;g.gain.value=v;o.connect(g).connect(ac.destination);o.start();return}}
+ let ok=false,off=false;const back=()=>{if(!ok&&!off){off=true;babble(p,s,v)}};
+ try{const y=speechSynthesis,u=new SpeechSynthesisUtterance(s),zh=/[\u3400-\u9fff]/.test(s);u.lang=zh?'zh-CN':'en-US';u.pitch=p.kind==='Cat'?1.8:.7;u.volume=v;
+  const w=y.getVoices().filter(o=>o.lang.replace('_','-').startsWith(zh?'zh':'en'));const m=w.find(o=>o.localService&&/CN|US/.test(o.lang))||w.find(o=>o.localService)||w[0];if(m)u.voice=m;
+  u.onstart=()=>ok=true;u.onerror=back;y.cancel();y.speak(u);setTimeout(()=>{if(!ok&&!off){y.cancel();back()}},1500)}catch(e){back()}}
 function snd(f,d,ty,v,f2){if(!ac||mode==='menu')return;const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime;o.type=ty;o.frequency.setValueAtTime(f,n);if(f2)o.frequency.exponentialRampToValueAtTime(f2,n+d);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.0001,n+d);o.connect(g).connect(ac.destination);o.start();o.stop(n+d)}
 const tune=a=>a.forEach((f,i)=>setTimeout(()=>snd(f,.5,'triangle',.16),i*130));
 let toastT=0;function toast(s){$('toast').textContent=s;$('toast').classList.add('on');toastT=2.4}
@@ -390,6 +412,6 @@ function tick(dt){time+=dt;light(dt);
  R.setScissorTest(true);const h=innerHeight;for(const v of views){camera(v,dt);hud(v,W);R.setViewport(v.x,h-v.y-v.h,v.w,v.h);R.setScissor(v.x,h-v.y-v.h,v.w,v.h);R.clear();sky.position.copy(v.cam.position);R.render(S,v.cam)}}
 layout();R.shadowMap.needsUpdate=true;
 let last=0;function loop(n){requestAnimationFrame(loop);const dt=Math.min(.05,(n-last)/1000||.016);last=n;tick(dt)}
-if(!window.__test)requestAnimationFrame(loop);else window.G={R,tick,get P(){return P},get st(){return st},get views(){return views},code,use,speak,step,H,walk,floor,CAMP,PADH,PADS,PADN,BELL,TOWER,STARS,BX,BZ,stones,get host(){return host}};
+if(!window.__test)requestAnimationFrame(loop);else window.G={R,tick,get P(){return P},get st(){return st},get views(){return views},code,use,speak,step,H,walk,floor,CAMP,PADH,PADS,PADN,BELL,TOWER,STARS,BX,BZ,stones,get host(){return host},clips,get ac(){return ac}};
 }
 </script></body></html>
