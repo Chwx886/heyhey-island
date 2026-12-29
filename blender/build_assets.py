@@ -1,0 +1,456 @@
+"""Builds every 3D model and texture of Hey-Hey Island in Blender.
+Run:  pip install bpy pillow && python blender/build_assets.py
+Writes assets.js (loaded by the game) and blender/island_assets.blend (to open and edit)."""
+import bpy, bmesh, math, random, json, base64, io, os
+import numpy as np
+from mathutils import Vector, Matrix, noise
+from mathutils.bvhtree import BVHTree
+from PIL import Image, ImageDraw, ImageFilter
+HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.dirname(HERE)
+random.seed(7); np.random.seed(7)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene=bpy.context.scene
+MODELS={}; col=None
+
+# ---------- helpers (Blender space: z up, characters look toward -y) ----------
+def hexc(h): return np.array([((h>>s)&255)/255 for s in(16,8,0)])
+def obj(name,me):
+    o=bpy.data.objects.new(name,me); scene.collection.objects.link(o); return o
+def mesh(name,v,f):
+    me=bpy.data.meshes.new(name); me.from_pydata([tuple(p) for p in v],[],[tuple(p) for p in f]); me.update(); return obj(name,me)
+def ball(c,r,seg=32,rot=None):
+    bm=bmesh.new(); bmesh.ops.create_uvsphere(bm,u_segments=seg,v_segments=seg//2,radius=1)
+    r=(r,r,r) if np.isscalar(r) else r
+    M=Matrix.Translation(c)@(rot or Matrix.Identity(4))@Matrix.Diagonal((*r,1)); bmesh.ops.transform(bm,matrix=M,verts=bm.verts)
+    me=bpy.data.meshes.new('b'); bm.to_mesh(me); return obj('b',me)
+def box(c,s,bev=.03,seg=2,rot=None):
+    bm=bmesh.new(); bmesh.ops.create_cube(bm,size=1); bmesh.ops.transform(bm,matrix=Matrix.Diagonal((*s,1)),verts=bm.verts)
+    if bev: bmesh.ops.bevel(bm,geom=bm.edges[:],offset=min(bev,min(s)*.45),segments=seg,profile=.6,affect='EDGES')
+    bmesh.ops.transform(bm,matrix=Matrix.Translation(c)@(rot or Matrix.Identity(4)),verts=bm.verts)
+    me=bpy.data.meshes.new('x'); bm.to_mesh(me); return obj('x',me)
+def tube(path,rad,n=10,cap=True,name='t'):
+    P=[Vector(p) for p in path]; v=[];f=[]; up=Vector((.13,.21,1)).normalized()
+    for i,p in enumerate(P):
+        d=(P[min(i+1,len(P)-1)]-P[max(i-1,0)]).normalized(); a=d.cross(up)
+        if a.length<.1:a=d.cross(Vector((1,0,0)))
+        a.normalize(); b=a.cross(d); up=b if abs(d.dot(b))<.9 else up
+        r=rad[i] if hasattr(rad,'__len__') else rad
+        v+=[p+(a*math.cos(t)+b*math.sin(t))*r for t in[2*math.pi*k/n for k in range(n)]]
+    for i in range(len(P)-1): f+=[(i*n+k,i*n+(k+1)%n,(i+1)*n+(k+1)%n,(i+1)*n+k) for k in range(n)]
+    if cap: f+=[tuple(range(n))[::-1],tuple((len(P)-1)*n+k for k in range(n))]
+    o=mesh(name,v,f); fix(o); return o
+def lathe(prof,n=32,c=(0,0,0)):
+    v=[];f=[]
+    for r,z in prof: v+=[(c[0]+r*math.cos(2*math.pi*k/n),c[1]+r*math.sin(2*math.pi*k/n),c[2]+z) for k in range(n)]
+    for i in range(len(prof)-1): f+=[(i*n+k,i*n+(k+1)%n,(i+1)*n+(k+1)%n,(i+1)*n+k) for k in range(n)]
+    f+=[tuple(range(n))[::-1],tuple((len(prof)-1)*n+k for k in range(n))]
+    o=mesh('l',v,f); fix(o); return o
+def fix(o):
+    bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.recalc_face_normals(bm,faces=bm.faces); bm.to_mesh(o.data); bm.free()
+def act(o):
+    bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active=o
+def join(os_):
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in os_:o.select_set(True)
+    bpy.context.view_layer.objects.active=os_[0]; bpy.ops.object.join(); return os_[0]
+def mod(o,t,**k):
+    act(o); m=o.modifiers.new('m',t)
+    for a,b in k.items(): setattr(m,a,b)
+    bpy.ops.object.modifier_apply(modifier=m.name); return o
+def blend(parts,vox=.02,smooth=8,tris=2000):
+    """Fuse overlapping shapes into one soft skin."""
+    o=join(parts); mod(o,'REMESH',mode='VOXEL',voxel_size=vox); mod(o,'SMOOTH',factor=.5,iterations=smooth)
+    n=sum(len(p.vertices)-2 for p in o.data.polygons)
+    if n>tris: mod(o,'DECIMATE',ratio=tris/n)
+    return o
+def rough(o,amp,freq,keep=None):
+    for v in o.data.vertices:
+        d=noise.noise(v.co*freq)+.5*noise.noise(v.co*freq*2.3); v.co+=v.normal*d*amp*(keep(v.co) if keep else 1)
+    o.data.update(); return o
+def cards(name,items):
+    """Leaf cards: (centre, right, up, soft normal, shade)."""
+    v=[];f=[];N=[];U=[];C=[]
+    for c,r,u,n,s in items:
+        i=len(v); v+=[c-r-u,c+r-u,c+r+u,c-r+u]; f.append((i,i+1,i+2,i+3)); N+=[n]*4; U+=[(0,0),(1,0),(1,1),(0,1)]; C+=[(s,s,s,1)]*4
+    return dict(v=v,f=f,n=N,u=U,c=C)
+def emit(model,mat,o,color=None,smooth=True,uv=1.0,ao=True,occ=None,sharp=40):
+    """Triangulate, bake soft shadowing into vertex colours, store for the game."""
+    me=o.data
+    for p in me.polygons:p.use_smooth=smooth
+    if smooth and sharp: act(o); bpy.ops.object.shade_smooth_by_angle(angle=math.radians(sharp))
+    me.calc_loop_triangles(); cn=me.corner_normals
+    V=[v.co.copy() for v in me.vertices]; VN=[v.normal.copy() for v in me.vertices]
+    A=[1]*len(V)
+    if ao:
+        trees=[BVHTree.FromPolygons(V,[tuple(p.vertices) for p in me.polygons])]
+        for q in occ or []: trees.append(BVHTree.FromPolygons([v.co for v in q.data.vertices],[tuple(p.vertices) for p in q.data.polygons]))
+        size=max((max(v[i] for v in V)-min(v[i] for v in V)) for i in range(3)); R=max(.25,min(1.4,size*.4))
+        dirs=[Vector((math.cos(k*2.4)*math.sqrt(1-((k+.5)/20)**2),math.sin(k*2.4)*math.sqrt(1-((k+.5)/20)**2),(k+.5)/20)) for k in range(20)]
+        for i,(p,n) in enumerate(zip(V,VN)):
+            q=n.to_track_quat('Z','Y'); h=0
+            for d in dirs:
+                w=q@d
+                for t in trees:
+                    hit=t.ray_cast(p+n*.012,w,R)
+                    if hit[0] is not None: h+=1-hit[3]/R; break
+            A[i]=1-.75*h/20
+    key={};P=[];N=[];U=[];C=[];I=[]
+    for t in me.loop_triangles:
+        for vi,li in zip(t.vertices,t.loops):
+            n=cn[li].vector; p=V[vi]; fn=t.normal; ax=max(range(3),key=lambda k:abs(fn[k]))
+            a,b=[(1,2),(0,2),(0,1)][ax]; u=(p[a]*uv,p[b]*uv)
+            k=(vi,round(n[0],2),round(n[1],2),round(n[2],2),ax)
+            if k not in key:
+                key[k]=len(P); c=np.array(color(p,n) if callable(color) else (*hexc(color if color is not None else 0xffffff),1.),float)
+                if len(c)==3:c=np.append(c,1.)
+                c[:3]*=A[vi]; P.append(p);N.append(n);U.append(u);C.append(c)
+            I.append(key[k])
+    put(model,mat,P,N,U,C,I); o.name=model+'_'+mat; o.hide_set(False)
+def put(model,mat,P,N,U,C,I):
+    P=np.array([(p[0],p[2],-p[1]) for p in P],np.float32); N=np.array([(n[0],n[2],-n[1]) for n in N],np.float32)
+    lo=P.min(0); ex=float(max((P.max(0)-lo).max(),1e-4)); b=lambda a:base64.b64encode(a.tobytes()).decode()
+    MODELS.setdefault(model,[]).append(dict(m=mat,lo=[round(float(x),4) for x in lo],ex=round(ex,5),
+      p=b(np.round((P-lo)/ex*65535).astype('<u2')),n=b(np.round(np.clip(N,-1,1)*127).astype('i1')),
+      u=b(np.array(U,'<f2')),c=b(np.round(np.clip(np.array(C),0,1)*255).astype('u1')),i=b(np.array(I,'<u2' if len(P)<65536 else '<u4')),nv=len(P)))
+def emit_cards(model,mat,d):
+    I=[i for a,b,c,e in d['f'] for i in(a,b,c,a,c,e)]; put(model,mat,d['v'],d['n'],d['u'],d['c'],I); mesh(model+'_'+mat,d['v'],d['f'])
+mix=lambda a,b,k:a+(b-a)*max(0,min(1,k))
+step=lambda a,b,x:(lambda k:k*k*(3-2*k))(max(0,min(1,(x-a)/(b-a))))
+R=lambda ax,deg:Matrix.Rotation(math.radians(deg),4,ax)
+def nz(p,f): return noise.noise(Vector(p)*f)
+
+# ---------- kitten and puppy ----------
+def animal(K):
+    cat=K=='Cat'
+    base,light,dark=(hexc(0xe8892f),hexc(0xfff1dc),hexc(0xa9500f)) if cat else (hexc(0xe2bd86),hexc(0xfff4e2),hexc(0x7a4a28))
+    def rgba(c,p,fur): 
+        k=.94+.12*nz(p,9); return (*(c*k),fur)
+    # head, origin at the neck pivot
+    hd=[ball((0,.03,.02),(.47,.43,.42)),ball((-.22,-.16,-.1),(.22,.22,.19)),ball((.22,-.16,-.1),(.22,.22,.19)),ball((0,-.12,.17),(.3,.28,.24))]
+    if cat:
+        hd+=[ball((-.075,-.39,-.12),(.105,.1,.085)),ball((.075,-.39,-.12),(.105,.1,.085)),ball((0,-.33,-.2),(.1,.1,.07)),ball((0,-.36,-.04),(.07,.1,.07))]
+        for s in(-1,1):
+            e=lathe([(.19,0),(.17,.1),(.115,.24),(.05,.35),(.012,.39)],20)
+            e.data.transform(Matrix.Translation((s*.27,.03,.27))@R('Y',s*20)@R('X',6)@Matrix.Diagonal((1,.5,1,1))); hd.append(e)
+    else:
+        hd+=[ball((0,-.42,-.1),(.155,.19,.115)),ball((-.08,-.43,-.15),(.1,.14,.09)),ball((.08,-.43,-.15),(.1,.14,.09)),ball((0,-.36,-.22),(.1,.14,.06))]
+        for s in(-1,1):
+            hd+=[ball((s*.4,.0,.24),(.15,.13,.11),rot=R('Y',s*35)),ball((s*.51,-.02,.06),(.095,.15,.2),rot=R('Y',-s*8)),ball((s*.53,-.04,-.13),(.075,.145,.16))]
+    head=blend(hd,.022,7,3000)
+    ex,ey,ez=(.175,-.352,.055) if cat else (.165,-.345,.075)
+    def hc(p,n):
+        x,y,z=p; ax=abs(x); fur=1.; c=base.copy()
+        eye=math.sqrt((ax-ex)**2+(z-ez)**2)
+        if cat:
+            muz=step(.24,.15,math.sqrt((x*.9)**2+((z+.15)*1.15)**2))*step(-.15,-.27,y); c=mix(c,light,muz)
+            c=mix(c,light,step(-.17,-.3,z)*step(.1,-.1,y))
+            st=math.sin(ax*46+nz(p,3)*1.2); c=mix(c,dark,.8*step(.2,.75,st)*step(.17,.26,z)*step(.34,.2,ax)*step(.32,.1,y))   # forehead M
+            st2=math.sin(z*34+ax*5); c=mix(c,dark,.75*step(.45,.85,st2)*step(.31,.4,ax)*step(-.24,-.12,z)*step(.2,.08,z))      # cheek stripes
+            c=mix(c,dark,.6*step(.5,.9,math.sin(z*26))*step(.2,.34,y))
+            inner=step(.085,.05,abs((ax-.27)-(z-.27)*.34))*step(.32,.38,z)*step(.03,-.02,y)*step(.62,.55,z); c=mix(c,hexc(0xf3a3a0),inner); fur=mix(fur,.25,inner)
+            c=mix(c,light,.75*step(.15,.115,eye)*step(-.2,-.28,y))
+        else:
+            c=mix(c,light,step(.2,.1,ax+max(0,z-.02)*.5)*step(-.12,-.25,y)); c=mix(c,light,step(.07,.03,ax)*step(-.1,-.2,y))
+            ear=step(.36,.42,ax+(.04 if z>.15 else 0)); c=mix(c,dark,ear)
+            c=mix(c,dark,.9*step(.2,.13,math.hypot(x-ex,z-ez))*step(-.1,-.2,y))      # patch over one eye
+            fur=mix(1,1.25,ear)
+        c=mix(c,hexc(0x3a2018),.85*step(.115,.095,eye)*step(-.22,-.3,y))
+        fur*=1-.93*step(.15,.1,eye)*step(-.2,-.27,y); fur*=1-.8*step(-.4,-.46,y)
+        return rgba(c,p,fur*.8)
+    emit(K+'Head','fur',head,hc,sharp=0)
+    for s in(-1,1):
+        e=ball((s*ex,ey+.012,ez),(.092,.072,.105),24,rot=R('Z',s*-16)); me=e.data
+        # iris, pupil and catchlight painted by angle from the gaze direction
+        def ec(p,n,s=s):
+            dx=(p[0]-s*(ex+.004))/.092; dz=(p[2]-ez)/.105; r=math.hypot(dx,dz)
+            if math.hypot(dx+.3,dz-.36)<.24 or math.hypot(dx-.3,dz+.38)<.13: return (1,1,1)
+            iris=hexc(0x7fc04a) if cat else hexc(0x8a4d1f); iris=mix(iris*.6,iris*1.35,step(.5,-.7,dz))
+            c=hexc(0x0b0806) if r<(.5 if cat else .56) else iris if r<.86 else hexc(0x1c100b); return c
+        mod(e,'SUBSURF',levels=1,render_levels=1,subdivision_type='SIMPLE'); emit(K+'Head','gloss',e,ec,ao=False,sharp=0)
+    if cat:
+        no=blend([ball((0,-.487,-.052),(.05,.028,.026)),ball((0,-.483,-.075),(.024,.024,.022))],.008,3,400); emit(K+'Head','gloss',no,0xe8788a,ao=False,sharp=0)
+        for s in(-1,1):
+            emit(K+'Head','plain',tube([(0,-.492,-.09),(s*.012,-.492,-.125),(s*.045,-.488,-.143),(s*.08,-.468,-.132)],[.006,.008,.008,.004],6),0x4a2418,ao=False)
+            for k in range(3): emit(K+'Head','plain',tube([(s*.12,-.46,-.1-k*.03),(s*.3,-.47,-.075-k*.05),(s*.48,-.42,-.085-k*.075)],[.0055,.004,.0015],5),0xfffaf0,ao=False)
+    else:
+        no=blend([ball((0,-.6,-.035),(.075,.045,.045)),ball((0,-.598,-.07),(.035,.035,.03))],.01,3,500); emit(K+'Head','gloss',no,0x1a1412,ao=False,sharp=0)
+        for s in(-1,1): emit(K+'Head','plain',tube([(0,-.608,-.09),(s*.012,-.6,-.15),(s*.06,-.575,-.18),(s*.12,-.51,-.165)],[.006,.009,.009,.004],6),0x3a1f14,ao=False)
+        tg=blend([ball((0,-.545,-.215),(.045,.05,.018)),ball((0,-.575,-.235),(.043,.03,.028))],.01,3,300); emit(K+'Head','gloss',tg,0xf07f8b,ao=False,sharp=0)
+    # torso
+    bd=blend([ball((0,0,.66),(.33,.29,.33)),ball((0,.0,.92),(.25,.22,.25)),ball((0,-.06,.6),(.27,.26,.27)),ball((-.15,.02,.45),(.18,.2,.17)),ball((.15,.02,.45),(.18,.2,.17))],.025,6,1800)
+    def bc(p,n):
+        x,y,z=p; c=base.copy(); b=step(.23,.14,math.hypot(x,(z-.68)*.62))*step(-.02,-.12,y)
+        if cat: c=mix(c,dark,.75*step(.35,.8,math.sin(z*30+nz(p,3)))*step(-.12,.05,y))
+        else: c=mix(c,dark,step(.28,.2,math.hypot(x-.15,(z-.72)))*step(.0,.1,y))
+        return rgba(mix(c,light,b),p,1)
+    emit(K+'Body','fur',bd,bc,sharp=0)
+    # limbs, origin at the shoulder and hip
+    def limb(name,parts,tris,paw):
+        o=blend(parts,.018,4,tris)
+        def lc(p,n):
+            c=mix(base,light,step(paw+.05,paw-.02,p[2])) if not cat or True else base
+            if cat: c=mix(c,dark,.7*step(.4,.85,math.sin(p[2]*48))*step(paw+.04,paw+.08,p[2]))
+            return rgba(c,p,.75)
+        emit(name,'fur',o,lc,sharp=0)
+    limb(K+'Arm',[ball((0,0,0),(.11,.115,.11)),ball((.01,0,-.12),(.095,.1,.13)),ball((.015,-.01,-.27),(.1,.105,.1))]+[ball((.015+t*.05,-.08,-.31),(.036,.045,.04),16) for t in(-1,0,1)],620,-.24)
+    limb(K+'Leg',[ball((0,0,-.02),(.14,.15,.13)),ball((0,0,-.18),(.115,.125,.14)),ball((0,-.06,-.31),(.135,.185,.085))]+[ball((t*.075,-.21,-.325),(.046,.055,.055),16) for t in(-1,0,1)],760,-.24)
+    if cat:
+        pts=[(0,0,0),(0,.16,.02),(0,.29,.12),(0,.35,.28),(0,.33,.45),(0,.25,.57),(0,.17,.6)]; rad=[.085,.085,.085,.085,.085,.08,.05]
+    else: pts=[(0,0,0),(0,.1,.06),(0,.17,.16),(0,.18,.28),(0,.13,.37)]; rad=[.07,.085,.095,.085,.05]
+    tl=blend([ball(p,r,16) for p,r in zip(pts,rad)]+[tube(pts,[r*.98 for r in rad],14)],.018,4,700)
+    def tc(p,n):
+        L=p[2]; c=base.copy()
+        if cat: c=mix(c,dark,.8*step(.2,.7,math.sin((p[1]+p[2])*26))); c=mix(c,light,step(.5,.56,L)*step(.33,.27,p[1]))
+        else: c=mix(c,light,step(.24,.32,L))
+        return rgba(c,p,1.3)
+    emit(K+'Tail','fur',tl,tc,sharp=0)
+    # scarf and backpack
+    sc=hexc(0x17858f) if cat else hexc(0xd8402c)
+    ring=[(math.cos(a)*.265,math.sin(a)*.245,1.075+.02*math.sin(a*3)) for a in np.linspace(0,2*math.pi,37)]
+    s1=tube(ring,.075,12,False); s2=blend([ball((.1,-.27,1.05),(.075,.055,.06)),box((.13,-.3,.9),(.13,.04,.26),.018,2,R('Y',-12)),box((.06,-.3,.93),(.11,.035,.2),.016,2,R('Y',14))],.012,3,700)
+    def sco(p,n): 
+        return sc*(1.0 if math.sin(math.atan2(p[1],p[0])*14 if p[2]>1.0 else p[2]*60)<.55 else 1.45 if cat else 1.3)
+    emit(K+'Body','cloth',rough(s1,.012,9),sco,uv=3,sharp=0); emit(K+'Body','cloth',s2,sco,uv=3,sharp=0)
+    pc=hexc(0x2f6f8f) if cat else hexc(0xa5402b); le=0x7a4a2a
+    pk=box((0,.38,.78),(.46,.24,.48),.08,4); fl=box((0,.4,.95),(.48,.27,.18),.06,4); po=box((0,.52,.68),(.3,.09,.2),.035,3)
+    emit(K+'Body','cloth',pk,lambda p,n:pc,uv=3,occ=[fl,po]); emit(K+'Body','cloth',fl,lambda p,n:pc*1.18,uv=3); emit(K+'Body','cloth',po,lambda p,n:pc*.88,uv=3)
+    rl=tube([(-.27,.4,1.1),(.27,.4,1.1)],.085,16); emit(K+'Body','cloth',mod(rl,'BEVEL',width=.02,segments=2),0xe9cf9a,uv=3)
+    for s in(-1,1):
+        emit(K+'Body','leather',tube([(s*.17,.27,1.0),(s*.19,.08,1.12),(s*.2,-.14,1.04),(s*.21,-.27,.86),(s*.24,-.2,.68),(s*.22,.14,.6),(s*.19,.3,.6)],.024,8),le,uv=3)
+        emit(K+'Body','leather',box((s*.13,.545,.88),(.045,.025,.24),.01),le,uv=3); emit(K+'Body','metal',box((s*.13,.562,.82),(.06,.02,.05),.01),0xd8a640,ao=False)
+        emit(K+'Body','leather',tube([(s*.17,.4,1.0+.085*0),(s*.17,.31,1.1),(s*.17,.4,1.19),(s*.17,.49,1.1),(s*.17,.42,1.01)],.014,6),le,uv=3)
+animal('Cat'); animal('Dog')
+
+# ---------- trees ----------
+def trunk(h,r0,r1,bend,n=12,roots=True):
+    pts=[(bend*math.sin(t*2.2),bend*.6*math.sin(t*3+1)-bend*.5,h*t) for t in np.linspace(0,1,12)]
+    o=tube(pts,[mix(r0,r1,t**.8)+(r0*.7*math.exp(-t*h*3.2) if roots else 0) for t in np.linspace(0,1,12)],n)
+    for v in o.data.vertices:
+        a=math.atan2(v.co.y,v.co.x); k=math.exp(-v.co.z*2.4); v.co.x*=1+.22*k*math.sin(a*5); v.co.y*=1+.22*k*math.sin(a*5)
+    return rough(o,.03,5),pts
+def bark_uv(o):pass
+def broadleaf(name,seed,h=5.2):
+    rs=random.Random(seed); t,pts=trunk(h*.62,.25,.11,.16); ends=[]; parts=[t]
+    for k in range(7):
+        a=k*2.4+rs.random()*.6; z0=h*(.33+.045*k); b=Vector((pts[8][0]*.6,pts[8][1]*.6,z0)); L=1.15-.08*k+rs.random()*.25
+        d=Vector((math.cos(a),math.sin(a),.75+.1*k)).normalized(); P=[b,b+d*L*.5+Vector((0,0,-.05)),b+d*L+Vector((0,0,.18))]
+        parts.append(tube(P,[.085,.055,.025],7)); ends.append(P[2])
+    w=join(parts); emit(name,'bark',w,0xb39a86,uv=.9,sharp=60)
+    c0=Vector((0,0,h*.74)); blobs=[(e+Vector((0,0,.15)),.85+rs.random()*.2) for e in ends]+[(Vector((0,0,h*.86)),1.05),(c0,1.15)]
+    items=[]
+    for bc_,br in blobs:
+        for k in range(36):
+            u=rs.random()*2-1;a=rs.random()*6.283;q=math.sqrt(1-u*u); d=Vector((q*math.cos(a),q*math.sin(a),u*.8)); p=bc_+d*br*(.62+.38*rs.random())
+            if any((p-b2).length<r2*.55 for b2,r2 in blobs): continue
+            out=(p-c0).normalized(); n=(out*.6+d*.6+Vector((0,0,.25))).normalized()
+            f=(d+Vector((rs.uniform(-.6,.6),rs.uniform(-.6,.6),rs.uniform(-.4,.6)))).normalized(); r=f.cross(Vector((0,0,1))).normalized(); up=r.cross(f); th=rs.random()*6.283
+            s=.44+rs.random()*.16; r2=(r*math.cos(th)+up*math.sin(th))*s; u2=(up*math.cos(th)-r*math.sin(th))*s
+            sh=.62+.38*step(-1.1,1.5,(p.z-c0.z))*step(.4,1.7,(p-c0).length)+.0; items.append((p,r2,u2,n,sh*(.9+.1*rs.random())))
+    emit_cards(name,'leaf',cards(name,items))
+def pine(name,seed,h=6.0):
+    rs=random.Random(seed); t,pts=trunk(h*.97,.2,.03,.06); emit(name,'bark',t,0x9c8068,uv=.9,sharp=60); items=[]
+    tiers=19
+    for i in range(tiers):
+        k=i/(tiers-1); z=mix(h*.17,h*.95,k**.93); L=mix(1.8,.3,k**.9); n=round(mix(9,5,k))
+        for j in range(n):
+            a=j*2*math.pi/n+i*1.3+rs.uniform(-.18,.18); l=L*rs.uniform(.85,1.1); out=Vector((math.cos(a),math.sin(a),0)); side=Vector((-out.y,out.x,0)); droop=mix(-.42,.25,k)
+            d=(out+Vector((0,0,droop))).normalized(); c=Vector((0,0,z))+d*l*.5; wd=l*.36+.1
+            for tilt in(-.5,.5):
+                r=(side+Vector((0,0,tilt))).normalized()*wd; nn=(out*.75+Vector((0,0,.75))).normalized(); items.append((c,r,d*l*.55,nn,mix(.78,1,k)*rs.uniform(.85,1.05)))
+    items.append((Vector((0,0,h*.99)),Vector((.16,0,0)),Vector((0,0,.36)),Vector((0,-.5,.8)).normalized(),1)); items.append((Vector((0,0,h*.99)),Vector((0,.16,0)),Vector((0,0,.36)),Vector((.5,0,.8)).normalized(),1))
+    emit_cards(name,'needle',cards(name,items))
+broadleaf('TreeA',3); broadleaf('TreeB',11,4.7); pine('PineA',5); pine('PineB',9,5.2)
+
+# ---------- rocks, flowers, grass ----------
+def stone_col(moss=.6,base=0x9b958c):
+    def f(p,n):
+        c=hexc(base)*(1+.22*nz(p,2.2)); return mix(c,hexc(0x6d8a3c),moss*step(.45,.85,n[2]+.35*nz(p,3)))
+    return f
+for i in range(3):
+    bm=bmesh.new(); bmesh.ops.create_icosphere(bm,subdivisions=4,radius=.8); me=bpy.data.meshes.new('r'); bm.to_mesh(me); o=obj('r',me); off=Vector((i*9.1,3,i))
+    for v in o.data.vertices:
+        p=v.co.normalized(); q=p+off; d=1+.42*noise.noise(q*1.3)+.12*noise.noise(q*3.4); c=noise.voronoi(q*1.5)[0]; d-=.18*max(0,.45-(c[1]-c[0]))
+        v.co=Vector((p.x*1.12,p.y*.95,p.z*.72))*d*.8+Vector((0,0,.22))
+    mod(o,'DECIMATE',ratio=.17); emit('Rock%d'%i,'rock',o,stone_col(),uv=.8,sharp=55)
+def flower(name,pet,n,L,cen,cup):
+    emit(name,'plain',tube([(0,0,0),(.02,0,.16),(0,.01,.34)],[.012,.01,.009],5),0x4f8f3a,ao=False)
+    for a in(0,2.5): 
+        q=ball((.075,0,.09),(.085,.028,.008),6,rot=R('Y',-35)); q.data.transform(Matrix.Rotation(a,4,'Z')); emit(name,'plain',q,0x5d9f42,ao=False)
+    ps=[]
+    for k in range(n):
+        q=ball((L*.62,0,0),(L*.55,L*.3 if n<7 else L*.17,.01),6,rot=R('Y',-cup)); q.data.transform(Matrix.Translation((0,.01,.345))@Matrix.Rotation(k*2*math.pi/n,4,'Z')); ps.append(q)
+    emit(name,'petal',join(ps),lambda p,n_:(1,1,1) if math.hypot(p[0],p[1])>.05 else (.8,.7,.7),ao=False,sharp=0); emit(name,'plain',ball((0,.01,.355),(.036,.036,.026),10),cen,ao=False)
+flower('FlowerA',11,9,.13,0xf5b921,8); flower('FlowerB',5,5,.13,0xffe07a,28)
+gv=[];gf=[];gn=[];gc=[];rs=random.Random(4)
+for k in range(7):
+    a=k*2.4;d=Vector((math.cos(a),math.sin(a),0));b=d*rs.uniform(.02,.13);h=rs.uniform(.26,.46);w=.02;s=Vector((-d.y,d.x,0));ln=rs.uniform(.08,.2);i=len(gv)
+    gv+=[b-s*w,b+s*w,b+d*ln*.35-s*w*.8+Vector((0,0,h*.55)),b+d*ln*.35+s*w*.8+Vector((0,0,h*.55)),b+d*ln+Vector((0,0,h))]
+    gf+=[(i,i+1,i+3),(i,i+3,i+2),(i+2,i+3,i+4)];gn+=[(d*.25+Vector((0,0,1))).normalized()]*5;gc+=[(.42,.42,.42,1)]*2+[(.8,.8,.8,1)]*2+[(1.0,1.0,.92,1)]
+put('Grass','grass',gv,gn,[(0,0)]*len(gv),gc,[i for f in gf for i in f]); mesh('Grass',gv,gf)
+
+# ---------- places ----------
+wood=lambda h:(lambda p,n:hexc(h)*(1+.2*nz(p,1.7)))
+def P(model,mat,o,c,**k): emit(model,mat,o,wood(c) if mat=='wood' else c,**k)
+def plank(c,s,rot=None,b=.02): return rough(box(c,s,b,2,rot),.006,4)
+# standing stone with a round carved seat for the symbol on both faces
+o=box((0,0,1.0),(1.8,1.9,2.2),.55,6); mod(o,'SUBSURF',levels=2,render_levels=2,subdivision_type='SIMPLE')
+for v in o.data.vertices:
+    k=(v.co.z-1)/1.1; v.co.x*=1.06-.13*k+.05*math.sin(v.co.z*2.6+v.co.y); v.co.x+=.06*math.sin(v.co.z*1.7)
+rough(o,.2,1.5,lambda p:min(1,max(0,(math.hypot(p.x,p.z-1.15)-.62)*3)) if abs(p.y)>.8 else min(1,max(0,(2.0-p.z)*4))); mod(o,'DECIMATE',ratio=.3)
+emit('Stone','rock',o,stone_col(.45,0xaaa397),uv=.6,sharp=50)
+for s in(-1,1): emit('Stone','rock',tube([(math.cos(a)*.66,s*.97,1.15+math.sin(a)*.66) for a in np.linspace(0,2*math.pi,29)],.055,8,False),0xc4bba8,uv=.6)
+# foot pads
+emit('Pad','rock',lathe([(1.92,-.35),(1.9,.0),(1.82,.1),(1.5,.12),(1.46,.05),(0.01,.05)],40),stone_col(.3,0xb9ae9a),uv=.6)
+for k in range(10):
+    a=k*math.pi/5; emit('Pad','rock',box((math.cos(a)*1.67,math.sin(a)*1.67,.12),(.2,.42,.05),.02,2,Matrix.Rotation(a,4,'Z')),0xd8cdb6,uv=.6)
+emit('PadTop','stoneTint',lathe([(1.35,-.1),(1.36,.05),(1.3,.1),(1.08,.105),(1.05,.075),(.95,.075),(.92,.105),(.01,.12)],40),0xffffff,uv=.6)
+# bridge, 14.8 long, deck at 0
+bp=[]
+for i in range(27): bp.append(plank((random.uniform(-.04,.04),-7.15+i*.55,-.02+random.uniform(-.012,.012)),(3.55,.49,.11),R('Z',random.uniform(-1.2,1.2)),.025))
+P('Bridge','wood',join(bp),0xb98452,uv=.7)
+P('Bridge','wood',join([plank((s*1.35,0,-.18),(.2,14.8,.22)) for s in(-1,1)]),0x7a5233,uv=.7)
+posts=[]
+for s in(-1,1):
+    for i in range(6): posts+=[tube([(s*1.75,-7.1+i*2.84,-.35),(s*1.75,-7.1+i*2.84,1.12)],[.1,.085],12),ball((s*1.75,-7.1+i*2.84,1.13),(.11,.11,.07),12)]
+P('Bridge','wood',join(posts),0x8a5c38,uv=.7)
+for s in(-1,1):
+    for z in(.98,.55):
+        q=[]
+        for i in range(5):
+            q+=[(s*1.75,-7.1+(i+t)*2.84,z-.22*(1-(2*t-1)**2)) for t in np.linspace(0,1,8)[:-1]]
+        emit('Bridge','rope',tube(q+[(s*1.75,7.1,z)],.035,7),0xd8bd8a,uv=2)
+# bell frame and bell
+for s in(-1,1):
+    P('BellFrame','wood',tube([(s*1.42,0,-.3),(s*1.3,0,1.8),(s*1.2,0,3.75)],[.2,.17,.15],14),0xb8412b,uv=.6); emit('BellFrame','rock',lathe([(.34,-.3),(.33,.18),(.27,.26),(.01,.26)],14,(s*1.42,0,0)),stone_col(.4),uv=.6)
+def arch(w,z,t,d,up): return tube([(x,0,z+up*(x/w)**2) for x in np.linspace(-w,w,13)],1,4)
+top=box((0,0,3.88),(4.3,.5,.2),.04); mod(top,'SUBSURF',levels=4,render_levels=4,subdivision_type='SIMPLE')
+for v in top.data.vertices: v.co.z+=.3*(v.co.x/2.1)**2*abs(v.co.x/2.1)**.5
+mod(top,'DECIMATE',ratio=.12); P('BellFrame','wood',top,0x3d3130,uv=.6); P('BellFrame','wood',box((0,0,3.68),(3.6,.28,.2),.03),0xb8412b,uv=.6); P('BellFrame','wood',box((0,0,3.15),(3.1,.2,.2),.03),0xb8412b,uv=.6)
+# bell pivots at its top (0,0,0) and hangs down
+emit('Bell','bell',lathe([(.02,-.22),(.2,-.23),(.36,-.32),(.45,-.48),(.5,-.8),(.56,-1.1),(.68,-1.36),(.82,-1.52),(.86,-1.58),(.8,-1.62),(.72,-1.55),(.55,-1.3),(.01,-1.2)],36),0xffffff,uv=1)
+for z,r in((-.62,.485),(-1.18,.6),(-1.28,.645)): emit('Bell','bell',tube([(math.cos(a)*r,math.sin(a)*r,z) for a in np.linspace(0,2*math.pi,37)],.018,6,False),0xffffff,uv=1)
+emit('Bell','rope',tube([(0,0,.12),(0,0,-.25)],.05,8),0xd8bd8a,uv=2); emit('Bell','metalDark',tube([(0,0,-1.1),(0,0,-1.6)],.04,8),0x54433a); emit('Bell','metalDark',ball((0,0,-1.68),.16,16),0x54433a)
+# lighthouse
+def lr(z): return 2.5-.1*z+.35*math.exp(-z*1.6)
+prof=[(lr(z),z) for z in np.linspace(-.4,12.4,40)]
+o=lathe(prof,48)
+emit('Lighthouse','plaster',o,lambda p,n:(hexc(0xd9452f) if int((p[2]+.4)//3.2)%2 else hexc(0xfbf4e6))*(1+.08*nz(p,.9))*(1-.25*step(1.6,-.2,p[2])),uv=.5)
+emit('Lighthouse','rock',lathe([(3.3,-.6),(3.25,.12),(3.1,.24),(2.6,.26)],40),stone_col(.4),uv=.5)
+for z in(3.0,6.2,9.4): emit('Lighthouse','plaster',lathe([(lr(z)-.05,z-.36),(lr(z)+.09,z-.3),(lr(z)+.09,z-.12),(lr(z)-.05,z-.06)],48),0xf3ead8,uv=.5)
+P('Lighthouse','wood',plank((0,-2.62,1.25),(1.2,.18,2.1)),0x2f5d73,uv=.7)
+emit('Lighthouse','rock',tube([(-.74,-2.62,.1),(-.74,-2.6,1.9),(-.52,-2.56,2.38),(0,-2.53,2.62),(.52,-2.56,2.38),(.74,-2.6,1.9),(.74,-2.62,.1)],.15,8),0xcfc4ae,uv=.6)
+for z in(.7,1.8): emit('Lighthouse','metalDark',box((-.2,-2.73,z),(.72,.03,.08),.01),0x33302f)
+emit('Lighthouse','metal',ball((.4,-2.76,1.2),.06,12),0xe0b04a)
+for i in range(3): emit('Lighthouse','rock',box((0,-3.0-i*.38,.2-i*.13),(1.9+i*.4,.5,.24),.05),stone_col(.2),uv=.6)
+for z,a in((4.9,-90),(8.1,-90),(6.5,30),(6.5,150)):
+    M=Matrix.Rotation(math.radians(a),4,'Z'); r=lr(z)
+    f=box((0,0,0),(.2,.72,1.0),.06); f.data.transform(M@Matrix.Translation((r,0,z))); emit('Lighthouse','wood',f,wood(0xf6ead2),uv=.7)
+    g=box((0,0,0),(.2,.5,.78),.03); g.data.transform(M@Matrix.Translation((r+.03,0,z))); emit('Lighthouse','window',g,0xffffff,ao=False)
+    for sz in((.04,.05,.78),(.04,.5,.05)): b=box((0,0,0),sz,.01); b.data.transform(M@Matrix.Translation((r+.14,0,z))); emit('Lighthouse','plain',b,0xf6ead2,ao=False)
+emit('Lighthouse','plaster',lathe([(1.25,12.1),(1.6,12.6),(2.15,12.85),(2.2,12.95),(2.2,13.08),(.5,13.1)],40),0x33475e,uv=.5)
+rail=[]
+for z in(13.45,13.85): rail.append(tube([(math.cos(a)*2.08,math.sin(a)*2.08,z) for a in np.linspace(0,2*math.pi,41)],.03,6,False))
+for k in range(20): a=k*math.pi/10; rail.append(tube([(math.cos(a)*2.08,math.sin(a)*2.08,13.0),(math.cos(a)*2.08,math.sin(a)*2.08,13.88)],.025,6))
+for k in range(8): a=k*math.pi/4; rail.append(tube([(math.cos(a)*1.22,math.sin(a)*1.22,13.0),(math.cos(a)*1.22,math.sin(a)*1.22,15.3)],.045,6))
+emit('Lighthouse','metalDark',join(rail),0x33475e)
+emit('Lighthouse','metalRed',lathe([(1.5,15.2),(1.55,15.3),(1.4,15.55),(1.05,15.95),(.55,16.3),(.18,16.45),(.12,16.6),(.2,16.72),(.12,16.86),(.03,16.95),(.02,17.6)],36),0xffffff)
+# lamp post
+emit('LampPost','metalDark',lathe([(.22,-.2),(.2,.12),(.1,.2),(.06,.4),(.055,1.7),(.12,1.78),(.16,1.8)],14),0x2b3440)
+# hilltop board
+for s in(-1,1): P('Board','wood',tube([(s*3.05,0,-.6),(s*3.05,0,3.2)],[.17,.15],12),0x6d452c,uv=.7); P('Board','wood',ball((s*3.05,0,3.22),(.2,.2,.12),14),0x6d452c,uv=.7)
+for k in range(4): P('Board','wood',plank((random.uniform(-.03,.03),.02,1.32+k*.52),(6.35,.13,.5),b=.03),0xa8713f,uv=.7)
+rf=[box((0,s*.36,3.38),(6.9,.9,.09),.03,2,R('X',-s*30)) for s in(-1,1)]; P('Board','wood',join(rf),0x8b3f2b,uv=.7)
+# tent
+def tent(d,w,h,z=0,sag=.12):
+    v=[];f=[];n=12;m=10
+    for i in range(m+1):
+        y=-d+2*d*i/m
+        for k in range(n+1):
+            t=k/n*2-1; hh=h*(1-abs(t))-sag*math.sin(math.pi*abs(t))*(1+.5*math.sin(i*1.3))-.1*(1-(y/d)**2); v.append((w*t*(1+.08*abs(t)),y,z+hh))
+    for i in range(m):
+        for k in range(n): a=i*(n+1)+k; f.append((a,a+1,a+n+2,a+n+1))
+    return mesh('tent',v,f)
+o=tent(2.1,2.0,2.5); mod(o,'SOLIDIFY',thickness=.05); emit('Tent','cloth',o,lambda p,n:hexc(0xe0573a) if int((p[1]+2.1)/.7)%2 else hexc(0xf6e7cb),uv=1.5)
+for y in(1.95,): emit('Tent','cloth',mesh('bk',[(-1.95,y,0),(1.95,y,0),(0,y,2.38)],[(0,1,2)]),0xb8452e,uv=1.5,ao=False); 
+emit('Tent','cloth',mesh('bk2',[(-1.95,1.94,0),(1.95,1.94,0),(0,1.94,2.38)],[(2,1,0)]),0x7d2d1f,uv=1.5,ao=False)
+for s in(-1,1): emit('Tent','cloth',tube([(s*.25,-2.05,2.0),(s*.95,-2.12,.95),(s*1.75,-2.05,.1)],[.05,.13,.05],8),0xf6e7cb,uv=1.5)
+P('Tent','wood',tube([(0,-2.3,2.42),(0,2.3,2.42)],.05,8),0x7a5233); P('Tent','wood',tube([(0,-2.05,0),(0,-2.05,2.55)],.055,8),0x7a5233)
+emit('Tent','cloth',box((0,-.3,.09),(1.3,2.8,.16),.07,3),0x3f7f8f,uv=1.5); emit('Tent','cloth',box((0,.85,.24),(.9,.45,.2),.09,3),0xfaf0dc,uv=1.5)
+# campfire
+for k in range(9):
+    a=k*2*math.pi/9; q=ball((math.cos(a)*.85,math.sin(a)*.85,.06),(.21,.17,.15),14,rot=Matrix.Rotation(a,4,'Z')); emit('Camp','rock',rough(q,.05,4),stone_col(.1),uv=1)
+for k in range(5):
+    a=k*2*math.pi/5; P('Camp','wood',tube([(math.cos(a)*.62,math.sin(a)*.62,.04),(math.cos(a)*.04,math.sin(a)*.04,.55)],[.1,.075],10),0x5a3a26,uv=1)
+for a in(2.2,4.1): P('Camp','bark',tube([(math.cos(a)*1.7-math.sin(a)*.8,math.sin(a)*1.7+math.cos(a)*.8,.2),(math.cos(a)*1.7+math.sin(a)*.8,math.sin(a)*1.7-math.cos(a)*.8,.2)],.23,14),0xa88a70,uv=.9)
+
+# ---------- textures (tileable) ----------
+def fbm(n,f0,oct=5,ax=(1,1),seed=0):
+    g=np.random.RandomState(seed); out=np.zeros((n,n)); amp=1;tot=0
+    for o in range(oct):
+        fx,fy=int(f0*ax[0]*2**o),int(f0*ax[1]*2**o)
+        if max(fx,fy)>n//2:break
+        G=g.rand(max(1,fy),max(1,fx)); y=np.arange(n)/n*G.shape[0]; x=np.arange(n)/n*G.shape[1]; yi=y.astype(int);xi=x.astype(int); ty=y-yi;tx=x-xi; ty=ty*ty*(3-2*ty);tx=tx*tx*(3-2*tx)
+        a=G[yi][:,xi];b=G[yi][:,(xi+1)%G.shape[1]];c=G[(yi+1)%G.shape[0]][:,xi];d=G[(yi+1)%G.shape[0]][:,(xi+1)%G.shape[1]]
+        out+=amp*((a*(1-tx)+b*tx)*(1-ty)[:,None]+(c*(1-tx)+d*tx)*ty[:,None]); tot+=amp; amp*=.55
+    out/=tot; return (out-out.min())/(out.max()-out.min())
+TEX={}
+def save(name,img,q=82,fmt='WEBP'):
+    b=io.BytesIO(); img.save(b,fmt,quality=q); TEX[name]='data:image/webp;base64,'+base64.b64encode(b.getvalue()).decode()
+def ramp(h,stops):
+    xs=[s[0] for s in stops]; cs=np.array([hexc(s[1]) for s in stops]); return np.stack([np.interp(h,xs,cs[:,i]) for i in range(3)],-1)
+def pair(name,h,colr,strength,q=80):
+    save(name,Image.fromarray((np.clip(colr,0,1)*255).astype('u1')),q)
+    dx=(np.roll(h,-1,1)-np.roll(h,1,1))*strength; dy=(np.roll(h,-1,0)-np.roll(h,1,0))*strength; l=np.sqrt(dx*dx+dy*dy+1); save(name+'N',Image.fromarray((np.stack([-dx/l*.5+.5,dy/l*.5+.5,1/l*.5+.5],-1)*255).astype('u1')),85)
+n=512
+g=fbm(n,6,6,seed=1); 
+def strokes(n,cnt,L,seed):
+    rs=random.Random(seed); im=Image.new('L',(n,n),90); d=ImageDraw.Draw(im)
+    for _ in range(cnt):
+        x,y=rs.random()*n,rs.random()*n;a=rs.gauss(-1.57,.7);l=L*rs.uniform(.5,1.2);v=int(rs.uniform(40,255))
+        for ox in(-n,0,n):
+            for oy in(-n,0,n): d.line([x+ox,y+oy,x+ox+math.cos(a)*l,y+oy+math.sin(a)*l],fill=v,width=2)
+    return np.asarray(im.filter(ImageFilter.GaussianBlur(.6)))/255.
+h=strokes(n,9000,26,2)*.75+g*.25; pair('ground',h,ramp(h,[(0,0x35591f),(.45,0x5b8a32),(.8,0x86ad49),(1,0xaec765)]),4)
+s=fbm(n,24,5,seed=3); y=np.arange(n)/n; rip=.5+.5*np.sin(2*np.pi*(y[:,None]*14+1.1*fbm(n,3,3,seed=4))); h=.35*rip+.65*s; pair('sand',h,ramp(h,[(0,0xd2b27c),(.5,0xe6cb98),(1,0xf6e4bd)]),2.2)
+h=fbm(n,8,6,seed=5); peb=np.zeros((n,n)); im=Image.new('L',(n,n),0); d=ImageDraw.Draw(im); rs=random.Random(6)
+for _ in range(420):
+    x,yy,r=rs.random()*n,rs.random()*n,rs.uniform(3,11);v=int(rs.uniform(120,255))
+    for ox in(-n,0,n):
+        for oy in(-n,0,n): d.ellipse([x+ox-r,yy+oy-r*.75,x+ox+r,yy+oy+r*.75],fill=v)
+peb=np.asarray(im.filter(ImageFilter.GaussianBlur(1.4)))/255.; pc=ramp(h,[(0,0x97703f),(.5,0xbb9057),(1,0xd8b27a)]); pair('dirt',h*.4+peb*.6,pc*(1-peb[...,None]*.55)+ramp(peb,[(0,0x8f8370),(1,0xd9cbb2)])*peb[...,None]*.55,4)
+h=1-np.abs(fbm(n,5,6,seed=7)*2-1); h=h*.6+fbm(n,20,4,seed=8)*.4; pair('rock',h,ramp(h,[(0,0x8a8a8a),(.5,0xc9c9c9),(1,0xffffff)]),6)
+h=1-np.abs(fbm(n,9,5,(2,.25),seed=9)*2-1); h=h**1.5*.75+fbm(n,20,4,seed=10)*.25; pair('bark',h,ramp(h,[(0,0x4c3a2e),(.4,0x9a7c64),(1,0xe6d3bf)]),7)
+w=fbm(n,4,5,(.5,8),seed=11); w2=fbm(n,8,5,(.5,12),seed=12); h=w*.5+w2*.5; pair('wood',h,ramp(h,[(0,0x8e8277),(.5,0xd6ccc0),(1,0xffffff)]),4)
+h=fbm(n,10,6,seed=13); pair('plaster',h,ramp(h,[(0,0xdedede),(1,0xffffff)]),2)
+yy,xx=np.mgrid[0:256,0:256]; h=.5+.25*np.sin(xx*2*np.pi/8)*np.sign(np.sin(yy*2*np.pi/16))+.25*np.sin(yy*2*np.pi/8); h=h*.8+fbm(256,16,3,seed=14)*.2; pair('cloth',h,ramp(h,[(0,0xc8c8c8),(1,0xffffff)]),1.6)
+wv=fbm(256,4,5,seed=15)*.6+fbm(256,9,4,seed=16)*.4; h=wv; dx=(np.roll(h,-1,1)-np.roll(h,1,1))*7; dy=(np.roll(h,-1,0)-np.roll(h,1,0))*7; l=np.sqrt(dx*dx+dy*dy+1); save('waterN',Image.fromarray((np.stack([-dx/l*.5+.5,dy/l*.5+.5,1/l*.5+.5],-1)*255).astype('u1')),88)
+def sprig(kind):
+    S=1024; im=Image.new('RGBA',(S,S),(150,170,110,0) if kind=='leaf' else (60,110,70,0)); d=ImageDraw.Draw(im); rs=random.Random(21)
+    if kind=='leaf':
+        for k in range(74):
+            r=S*.4*math.sqrt(rs.random()); a=rs.random()*6.283; cx,cy=S/2+r*math.cos(a),S/2+r*math.sin(a); th=a+rs.gauss(0,.7); L=rs.uniform(80,118); W=L*.36; v=rs.uniform(.62,1)
+            pts=[]; 
+            for t in np.linspace(0,1,14): pts.append((t*L-L/2,W*math.sin(math.pi*t**.8)))
+            for t in np.linspace(1,0,14): pts.append((t*L-L/2,-W*math.sin(math.pi*t**.8)))
+            ro=lambda x,y:(cx+x*math.cos(th)-y*math.sin(th),cy+x*math.sin(th)+y*math.cos(th))
+            c=int(255*v); d.polygon([ro(*p) for p in pts],fill=(c,c,int(c*.93),255)); half=pts[:14]+[(L/2,0),(-L/2,0)]; e=int(c*.88); d.polygon([ro(*p) for p in half],fill=(e,e,int(e*.93),255)); d.line([ro(-L/2,0),ro(L/2,0)],fill=(int(c*.7),)*3+(255,),width=4)
+    else:
+        def needles(x0,y0,x1,y1,ln,cnt):
+            for k in range(cnt):
+                t=k/cnt; x,y=mix(x0,x1,t),mix(y0,y1,t); a=math.atan2(y1-y0,x1-x0)
+                for s in(-1,1):
+                    b=a+s*rs.uniform(.55,.95); q=ln*rs.uniform(.75,1.1)*(1-.45*t); v=int(rs.uniform(130,255)); d.line([x,y,x+math.cos(b)*q,y+math.sin(b)*q],fill=(v,v,int(v*.95),255),width=7)
+            d.line([x0,y0,x1,y1],fill=(120,95,70,255),width=9)
+        needles(S/2,S,S/2,60,120,60)
+        for k in range(9):
+            t=k/9; y=S*.93-t*S*.78; L=S*.44*(1-t*.72)
+            for s in(-1,1): needles(S/2,y,S/2+s*L*.88,y-L*.55,84,int(34*(1-t*.5)))
+    a=np.asarray(im.resize((512,512),Image.LANCZOS)); save(kind,Image.fromarray(a),85)
+sprig('leaf'); sprig('needle')
+json_={'models':MODELS,'tex':TEX}
+open(os.path.join(ROOT,'assets.js'),'w').write('// Built by blender/build_assets.py. Do not edit by hand.\nwindow.ASSETS='+json.dumps(json_,separators=(',',':'))+';\n')
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE,'island_assets.blend'),compress=True)
+tot=0
+for k,v in MODELS.items():
+    t=sum(len(base64.b64decode(p['i']))//(2 if p['nv']<65536 else 4)//3 for p in v); tot+=t; print('M',k,t,sorted({p['m'] for p in v}))
+print('M total',tot,'bytes',os.path.getsize(os.path.join(ROOT,'assets.js')),'tex',{k:len(v)//1000 for k,v in TEX.items()})
