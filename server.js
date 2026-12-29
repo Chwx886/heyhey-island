@@ -1,6 +1,6 @@
 // Serves the game and links two devices in the same room. Run: npm install && npm start
 const http=require('http'),fs=require('fs'),path=require('path'),{WebSocketServer}=require('ws');
-const FILES={'/':'index.html','/index.html':'index.html','/assets.js':'assets.js','/voices.js':'voices.js','/three.min.js':'three.min.js'};
+const FILES={'/':'index.html','/index.html':'index.html','/assets.js':'assets.js','/voices.js':'voices.js','/faces.js':'faces.js','/three.min.js':'three.min.js'};
 const server=http.createServer((q,r)=>{const f=FILES[q.url.split('?')[0]];if(!f){r.writeHead(404);return r.end('Not found')}
   r.writeHead(200,{'Content-Type':f.endsWith('.js')?'text/javascript; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});
   if(q.method==='HEAD')return r.end();fs.createReadStream(path.join(__dirname,f)).pipe(r)});
