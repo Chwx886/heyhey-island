@@ -383,6 +383,87 @@ for k in range(5):
     a=k*2*math.pi/5; P('Camp','wood',tube([(math.cos(a)*.62,math.sin(a)*.62,.04),(math.cos(a)*.04,math.sin(a)*.04,.55)],[.1,.075],10),0x5a3a26,uv=1)
 for a in(2.2,4.1): P('Camp','bark',tube([(math.cos(a)*1.7-math.sin(a)*.8,math.sin(a)*1.7+math.cos(a)*.8,.2),(math.cos(a)*1.7+math.sin(a)*.8,math.sin(a)*1.7-math.cos(a)*.8,.2)],.23,14),0xa88a70,uv=.9)
 
+# ---------- things to play with, and animals ----------
+cap=lathe([(.01,1.42),(.35,1.4),(.75,1.27),(1.08,1.02),(1.24,.74),(1.22,.62),(1.05,.6),(.6,.7),(.2,.74)],36)
+dots=[(random.Random(k).random()*6.28,.25+.75*((k*.618)%1)) for k in range(15)]
+def capc(p,n):
+    if n[2]<-.2: return hexc(0xf7e6cf)*(.86+.14*math.sin(math.atan2(p[1],p[0])*44))
+    for a,r in dots:
+        if math.hypot(p[0]-math.cos(a)*r,p[1]-math.sin(a)*r)<.13+.05*((r*7)%1): return hexc(0xfffaf0)
+    return hexc(0xe2402f)*(1+.1*nz(p,3))
+mod(cap,'SUBSURF',levels=1,render_levels=1); emit('Mushroom','plain',cap,capc,sharp=0)
+emit('Mushroom','plain',lathe([(.42,-.2),(.4,.05),(.3,.35),(.28,.6),(.36,.75)],20),0xf6e9d2,sharp=0); emit('Mushroom','plain',lathe([(.31,.5),(.46,.4),(.44,.37),(.3,.42)],20),0xe9d5b5,sharp=0)
+bl=ball((0,0,0),.5,48); emit('Ball','gloss',bl,lambda p,n:hexc([0xf0503c,0xfffaf0,0x2f9fd0,0xfffaf0,0xffc52e,0xfffaf0][int((math.atan2(p[1],p[0])+math.pi)/(2*math.pi)*5.999)] if abs(p[2])<.455 else 0xfffaf0),ao=False,sharp=0)
+b=blend([ball((0,.05,.24),(.19,.25,.2)),ball((0,.16,.23),(.2,.2,.21)),ball((0,-.2,.42),(.15,.17,.145)),ball((-.05,-.33,.38),(.06,.06,.05)),ball((.05,-.33,.38),(.06,.06,.05)),ball((0,.37,.27),(.08,.08,.08))]+[ball((s*.07,-.1,.66),(.045,.035,.17),rot=R('Y',s*9)) for s in(-1,1)]+[ball((s*.11,-.17,.07),(.055,.1,.06)) for s in(-1,1)]+[ball((s*.15,.12,.07),(.07,.17,.07)) for s in(-1,1)],.018,4,1100)
+emit('Bunny','fur',b,lambda p,n:(*(mix(hexc(0xc9a580),hexc(0xfffaf2),max(step(.3,.36,p[1]),step(-.28,-.36,p[1]),step(.12,.05,p[2])))*(1+.12*nz(p,8))),.5*step(.03,.08,math.hypot(abs(p[0])-.125,p[1]+.27,p[2]-.45))),sharp=0)
+for s in(-1,1): emit('Bunny','gloss',ball((s*.128,-.275,.45),(.024,.036,.038),12),0x140d0a,ao=False)
+emit('Bunny','plain',ball((0,-.39,.41),(.022,.018,.016),8),0xe58a90,ao=False)
+b=blend([ball((0,0,.12),(.24,.36,.19)),ball((0,.3,.22),(.1,.16,.09),rot=R('X',30)),ball((0,-.24,.3),(.1,.1,.2)),ball((0,-.27,.5),(.14,.15,.135))]+[ball((s*.2,.06,.18),(.07,.26,.13)) for s in(-1,1)],.02,5,800)
+emit('Duck','plain',b,lambda p,n:mix(hexc(0xffd23f),hexc(0xffe9a0),step(.1,-.02,p[2]))*(1-.12*step(.17,.24,abs(p[0]))),sharp=0)
+emit('Duck','plain',blend([ball((0,-.44,.47),(.07,.1,.022)),ball((0,-.42,.45),(.06,.08,.02))],.01,3,240),0xf28a1c,ao=False,sharp=0)
+for s in(-1,1): emit('Duck','gloss',ball((s*.115,-.345,.545),(.022,.03,.03),10),0x140d0a,ao=False)
+
+# ---------- things to do together ----------
+fr=[]
+for s_ in(-1,1):
+    for q in(-1,1): fr.append(tube([(s_*2.3,q*1.25,-.3),(s_*2.15,0,3.55)],[.13,.1],12))
+    fr.append(tube([(s_*2.25,-.72,1.2),(s_*2.25,.72,1.2)],.06,10))
+fr.append(tube([(-2.6,0,3.5),(2.6,0,3.5)],.13,14)); P('SwingFrame','wood',join(fr),0xc0563a,uv=.7)
+P('SwingSeat','wood',plank((0,0,-2.75),(.85,.36,.07)),0xffc94a,uv=1)
+for s_ in(-1,1): emit('SwingSeat','rope',tube([(s_*.38,0,0),(s_*.38,0,-2.78)],.024,7),0xd8bd8a,uv=2)
+# pier: 16.5 long, deck top at 0, starts at y=0 and runs toward -y (out to sea)
+pk=[plank((random.uniform(-.04,.04),-.28-i*.55,-.06),(3.1,.49,.12),R('Z',random.uniform(-1.5,1.5)),.025) for i in range(30)]; P('Pier','wood',join(pk),0xb08258,uv=.7)
+ps=[]
+for i in range(6):
+    for s_ in(-1,1): ps+=[tube([(s_*1.5,-.6-i*3.1,-4),(s_*1.5,-.6-i*3.1,.42 if i%2==0 else -.1)],.13,12)]
+P('Pier','wood',join(ps),0x7a5a40,uv=.7)
+for i in(0,2,4):
+    for s_ in(-1,1): emit('Pier','rope',tube([(s_*1.5+math.cos(a)*.15,-.6-i*3.1+math.sin(a)*.15,.22+.012*a) for a in np.linspace(0,18,50)],.022,5),0xe6d2a4,uv=2)
+P('Pier','wood',tube([(1.05,-13.3,0),(1.05,-13.3,.42)],[.24,.28],16),0x8f6844,uv=1); emit('Pier','cloth',tube([(1.05,-13.3,.33),(1.05,-13.3,.45)],.21,16),0x5fb0c8,uv=2)
+# strawberry bed
+P('Bed','wood',join([plank((0,q*.62,.13),(3.3,.1,.34)) for q in(-1,1)]+[plank((q*1.62,0,.13),(.1,1.3,.34)) for q in(-1,1)]),0x9a6b43,uv=.8)
+so=box((0,0,.14),(3.15,1.18,.2),.05,3); mod(so,'SUBSURF',levels=3,render_levels=3,subdivision_type='SIMPLE'); rough(so,.06,4); mod(so,'DECIMATE',ratio=.1); emit('Bed','rock',so,0x5d3f2b,uv=1)
+lf=[]
+for k in(-1,0,1):
+    for j in range(13):
+        a=j*2.4;r=.1+.026*j; q=ball((r+.09,0,.3+.012*(j%5)),(.15,.105,.014),12,rot=R('Y',-22+j*1.5))
+        for v in q.data.vertices: v.co.z+=.03*math.cos(v.co.y*38)
+        q.data.transform(Matrix.Translation((k*1.02,0,0))@Matrix.Rotation(a,4,'Z')); lf.append(q)
+emit('Bed','plain',join(lf),lambda p,n:hexc(0x4f9a3c)*(1+.35*nz(p,5))); 
+for k in(-1,0,1): 
+    for j in(0,1): emit('Bed','plain',ball((k*1.02+.22*(-1)**j,.28*(-1)**j,.46),(.06,.06,.025),10),0xfffdf5,ao=False)
+be=lathe([(.01,-.17),(.05,-.155),(.11,-.08),(.135,.0),(.12,.06),(.06,.085),(.01,.085)],24); mod(be,'SUBSURF',levels=1,render_levels=1)
+def bec(p,n):
+    a=math.atan2(p[1],p[0]); z=round(p[2]/.05); g=abs(((a/(2*math.pi)*9+.5*(z%2))%1)-.5)<.13 and abs(p[2]/.05-z)<.28
+    return hexc(0xffd977) if g else mix(hexc(0xe3202c),hexc(0xff5a48),step(.0,.09,p[2]))
+emit('Berry','gloss',be,bec,ao=False,sharp=0)
+for j in range(6):
+    q=ball((.065,0,.092),(.07,.03,.01),8,rot=R('Y',12)); q.data.transform(Matrix.Rotation(j*math.pi/3,4,'Z')); emit('Berry','plain',q,0x5fae3f,ao=False)
+emit('Berry','plain',tube([(0,0,.08),(.01,0,.17)],.012,5),0x5fae3f,ao=False)
+# stump table with round picture cards, and two stools
+def stump(c,r,h):
+    emit('Table','bark',rough(tube([(c[0],c[1],-.2),(c[0],c[1],h*.4),(c[0],c[1],h)],[r*1.18,r*1.0,r*1.02],28),.04,4),0xa88a70,uv=.9)
+    top=lathe([(r*1.0,h-.01),(r*.97,h+.03),(.01,h+.035)],32,(c[0],c[1],0)); mod(top,'SUBSURF',levels=2,render_levels=2,subdivision_type='SIMPLE'); mod(top,'DECIMATE',ratio=.2)
+    emit('Table','wood',top,lambda p,n:hexc(0xe2bf8c)*(.88+.14*math.sin(math.hypot(p[0]-c[0],p[1]-c[1])*70)),uv=.6)
+stump((0,0),.85,.72); stump((-1.45,0),.38,.38); stump((1.45,0),.38,.38)
+for x,y,cc in((-.36,.12,0x4aa3d8),(.36,-.1,0xf0603f),(.02,.42,0x58b368)):
+    emit('Table','plain',lathe([(.27,.76),(.27,.775),(.01,.776)],24,(x,y,0)),cc,ao=False); emit('Table','plain',lathe([(.235,.776),(.01,.781)],24,(x,y,0)),0xfffaf0,ao=False)
+    for k in range(5): a=k*1.257; emit('Table','plain',ball((x+math.cos(a)*.135,y+math.sin(a)*.135,.782),(.042,.042,.006),8),[0xe3202c,0xffc52e,0x2f9fd0,0x58b368,0x9a63c9][k],ao=False)
+# chase flag
+P('Flag','wood',tube([(0,0,-.3),(0,0,3.1)],[.075,.055],12),0xf6ead2,uv=1); emit('Flag','metal',ball((0,0,3.14),.1,14),0xe0b04a); emit('Flag','rock',lathe([(.42,-.1),(.4,.16),(.3,.24),(.01,.25)],20),stone_col(.3),uv=.8)
+v=[];fc=[]
+for i in range(15):
+    for j in range(9): v.append((.05+i*.1,.09*math.sin(i*.62+j*.12)*(i/14)**.6,2.98-j*.115+(-.04*i/14)))
+for i in range(14):
+    for j in range(8): a=i*9+j; fc.append((a,a+9,a+10,a+1))
+fl=mesh('fl',v,fc); mod(fl,'SOLIDIFY',thickness=.012); emit('Flag','cloth',fl,lambda p,n:hexc(0xfffaf0) if (int(p[0]*5)+int((3.05-p[2])*5))%2 else hexc(0x2f8fbf),uv=2,ao=False)
+# rod (held in the paw, points forward and up), bobber, fish
+P('Rod','wood',tube([(0,.12,-.1),(0,-.55,.32),(0,-1.25,.86),(0,-1.9,1.5)],[.03,.024,.015,.007],8),0xa8713f,uv=2); emit('Rod','metal',ball((.05,-.12,.03),(.05,.06,.06),12),0xd0d4d8)
+bb=ball((0,0,0),.13,20); emit('Bobber','gloss',bb,lambda p,n:hexc(0xf03c30) if p[2]>0 else hexc(0xfffaf4),ao=False,sharp=0); emit('Bobber','plain',tube([(0,0,.1),(0,0,.26)],.014,6),0xf6ead2,ao=False)
+fb=ball((0,0,0),(.13,.36,.2),32); tf=[ball((0,.42,s_*.1),(.02,.14,.075),12,rot=R('X',s_*38)) for s_ in(-1,1)]+[ball((0,.02,.2),(.018,.15,.08),12)]
+fi=blend([fb]+tf,.016,3,900); emit('Fish','gloss',fi,lambda p,n:mix(mix(hexc(0xf28a2e),hexc(0xfff3dc),step(.03,-.12,p[2])),hexc(0xd8562a),.8*step(.32,.42,p[1])+.6*step(.55,.9,math.sin(p[1]*24))*step(-.02,.08,p[2])),ao=False,sharp=0)
+for s_ in(-1,1): emit('Fish','gloss',ball((s_*.095,-.22,.05),(.03,.04,.04),12),0x140d0a,ao=False)
+
 # ---------- textures (tileable) ----------
 def fbm(n,f0,oct=5,ax=(1,1),seed=0):
     g=np.random.RandomState(seed); out=np.zeros((n,n)); amp=1;tot=0
