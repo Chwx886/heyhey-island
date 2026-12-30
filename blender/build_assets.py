@@ -375,7 +375,8 @@ for y in(1.95,): emit('Tent','cloth',mesh('bk',[(-1.95,y,0),(1.95,y,0),(0,y,2.38
 emit('Tent','cloth',mesh('bk2',[(-1.95,1.94,0),(1.95,1.94,0),(0,1.94,2.38)],[(2,1,0)]),0x7d2d1f,uv=1.5,ao=False)
 for s in(-1,1): emit('Tent','cloth',tube([(s*.25,-2.05,2.0),(s*.95,-2.12,.95),(s*1.75,-2.05,.1)],[.05,.13,.05],8),0xf6e7cb,uv=1.5)
 P('Tent','wood',tube([(0,-2.3,2.42),(0,2.3,2.42)],.05,8),0x7a5233); P('Tent','wood',tube([(0,-2.05,0),(0,-2.05,2.55)],.055,8),0x7a5233)
-emit('Tent','cloth',box((0,-.3,.09),(1.3,2.8,.16),.07,3),0x3f7f8f,uv=1.5); emit('Tent','cloth',box((0,.85,.24),(.9,.45,.2),.09,3),0xfaf0dc,uv=1.5)
+for s,c in((-1,0x1f98a5),(1,0xe0573a)): emit('Tent','cloth',box((s*.72,.75,.14),(.8,1.9,.2),.07,3),c,uv=1.5); emit('Tent','cloth',box((s*.72,1.45,.28),(.6,.35,.16),.07,3),0xfaf0dc,uv=1.5)
+emit('Tent','cloth',box((0,-.1,.02),(3.2,3.8,.04),0),0x6f9a8e,uv=1.5,ao=False)
 # campfire
 for k in range(9):
     a=k*2*math.pi/9; q=ball((math.cos(a)*.85,math.sin(a)*.85,.06),(.21,.17,.15),14,rot=Matrix.Rotation(a,4,'Z')); emit('Camp','rock',rough(q,.05,4),stone_col(.1),uv=1)
@@ -463,6 +464,128 @@ bb=ball((0,0,0),.13,20); emit('Bobber','gloss',bb,lambda p,n:hexc(0xf03c30) if p
 fb=ball((0,0,0),(.13,.36,.2),32); tf=[ball((0,.42,s_*.1),(.02,.14,.075),12,rot=R('X',s_*38)) for s_ in(-1,1)]+[ball((0,.02,.2),(.018,.15,.08),12)]
 fi=blend([fb]+tf,.016,3,900); emit('Fish','gloss',fi,lambda p,n:mix(mix(hexc(0xf28a2e),hexc(0xfff3dc),step(.03,-.12,p[2])),hexc(0xd8562a),.8*step(.32,.42,p[1])+.6*step(.55,.9,math.sin(p[1]*24))*step(-.02,.08,p[2])),ao=False,sharp=0)
 for s_ in(-1,1): emit('Fish','gloss',ball((s_*.095,-.22,.05),(.03,.04,.04),12),0x140d0a,ao=False)
+
+# ---------- inside the tent (floor at 0, back wall at y=3.8, open toward -y where the camera looks in) ----------
+TW,TH,TR,TB=5.2,1.7,5.7,3.8          # half width, side wall height, ridge height, back wall
+def shell():
+    sec=[(-TW,0),(-TW-.06,TH*.5),(-TW,TH)]+[(-TW*(1-k/12),TH+(TR-TH)*k/12-.22*math.sin(math.pi*k/12)) for k in range(1,12)]+[(0,TR)]
+    sec=sec+[(-x,z) for x,z in sec[-2::-1]]; ys=np.linspace(TB,-13,57); v=[];f=[]; n=len(sec)
+    for i,y in enumerate(ys):
+        sag=.07*(1-math.cos(2*math.pi*(y-TB)/2.4))
+        for x,z in sec: v.append((x*(1-sag*.12),y,z-sag*(.9 if z>TH+.01 else 0)))
+    for i in range(len(ys)-1):
+        for k in range(n-1): a=i*n+k; f.append((a,a+1,a+n+1,a+n))
+    return mesh('shell',v,f)
+def facing(o,p):
+    """Turn every face toward the point p."""
+    bm=bmesh.new(); bm.from_mesh(o.data)
+    for q in bm.faces:
+        q.normal_update()
+        if q.normal.dot(Vector(p)-q.calc_center_median())<0: q.normal_flip()
+    bm.to_mesh(o.data); bm.free(); o.data.update(); return o
+cream,coral=hexc(0xfff0d2),hexc(0xf08a6a)
+stripe=lambda p,n:(coral if int((p[1]+20)/1.2)%2 else cream)*(1-.18*step(1.2,0,p[2]))
+emit('TentRoom','cloth',facing(shell(),(0,-3,1.5)),stripe,uv=.7,ao=False)
+o=mesh('back',[(-TW,TB,0),(TW,TB,0),(TW,TB,TH),(0,TB,TR),(-TW,TB,TH)],[(0,1,2,3,4)]); emit('TentRoom','cloth',facing(o,(0,-3,1.5)),0xf6c79c,uv=.7,ao=False)
+fl=box((0,-4.6,-.06),(10.6,17,.12),0); emit('TentRoom','cloth',fl,0x6f9a8e,uv=.7,ao=False)
+# poles, with rope lashing
+P('TentRoom','wood',tube([(0,TB-.1,TR-.16),(0,-13,TR-.16)],.09,10),0x9a6b43,uv=.7)
+for s in(-1,1): P('TentRoom','wood',tube([(s*(TW-.12),TB-.14,0),(s*(TW-.12),TB-.14,TH),(s*.05,TB-.14,TR-.12)],.075,10),0x9a6b43,uv=.7)
+emit('TentRoom','rope',tube([(math.cos(a)*.13,TB-.2+.012*a,TR-.17+math.sin(a)*.13) for a in np.linspace(0,30,80)],.022,5),0xe6d2a4,uv=2)
+# round rug
+def rugc(p,n):
+    r=math.hypot(p[0]/2.9,(p[1]+1.3)/1.55); a=math.atan2(p[1]+1.3,p[0])
+    if r>.93: return hexc(0xfff4dc)
+    if r>.8: return hexc(0xe0573a)
+    if r>.7: return hexc(0xffc94a)
+    if r>.42: return hexc(0x2f8f98) if math.sin(a*12)*.07+.56<r else hexc(0x3faab0)
+    return hexc(0xfff4dc) if r>.36 else hexc(0xe0573a)
+rg=lathe([(1,0),(1,.035)]+[(1-k/22,.045) for k in range(1,22)]+[(.004,.045)],72); rg.data.transform(Matrix.Translation((0,-1.3,0))@Matrix.Diagonal((2.9,1.55,1,1))); emit('TentRoom','cloth',rg,rugc,uv=2,ao=False)
+# two camp beds: wood frame, mattress, pillow, folded blanket at the foot
+for s,bc_,b2 in((-1,0x1f98a5,0x8fd6d8),(1,0xe0573a,0xffc3a8)):
+    x=s*1.95; Y=2.15
+    P('TentRoom','wood',join([plank((x+q*.86,Y,.33),(.12,2.95,.16)) for q in(-1,1)]+[plank((x,Y+q*1.45,.33),(1.8,.12,.16)) for q in(-1,1)]+[tube([(x+q*.84,Y+w*1.43,0),(x+q*.84,Y+w*1.43,1.05 if w>0 else .55)],.07,10) for q in(-1,1) for w in(-1,1)]),0xb98452,uv=.8)
+    P('TentRoom','wood',plank((x,Y+1.45,.82),(1.62,.08,.34)),0xc9955f,uv=.8)
+    emit('TentRoom','cloth',box((x,Y,.46),(1.66,2.8,.2),.09,4),0xfffaf0,uv=1.2)
+    emit('TentRoom','cloth',box((x,Y,.5),(1.7,2.5,.16),.07,3),bc_,uv=1.2)
+    pw=box((x,Y+1.02,.68),(1.2,.6,.24),.11,5); mod(pw,'SUBSURF',levels=1,render_levels=1); emit('TentRoom','cloth',pw,0xfffdf6,uv=1.2)
+    emit('TentRoom','cloth',join([box((x,Y-1.05,.63+k*.09),(1.5,.55,.1),.045,3) for k in range(2)]),lambda p,n,a=hexc(bc_),b=hexc(b2):a if int((p[0]+9)/.25)%2 else b,uv=1.2)
+# bedside crate with mugs, a plate of marshmallows and a book
+P('TentRoom','wood',join([plank((0,TB-.62+q*.33,.14+k*.25),(1.1,.06,.2)) for q in(-1,1) for k in range(3)]+[plank((q*.52,TB-.62,.14+k*.25),(.06,.66,.2)) for q in(-1,1) for k in range(3)]+[plank((0,TB-.62,.8),(1.2,.8,.06))]),0xa8713f,uv=1)
+for x,cc in((-.36,0x1f98a5),(.38,0xe0573a)):
+    emit('TentRoom','gloss',lathe([(.09,.83),(.105,.85),(.105,1.03),(.09,1.03),(.085,.9),(.01,.9)],20,(x,TB-.8,0)),cc); emit('TentRoom','gloss',tube([(x+.1+.07*math.sin(t),TB-.8,.94+.06*math.cos(t)) for t in np.linspace(0,math.pi,8)],.016,6),cc); emit('TentRoom','plain',lathe([(.088,.99),(.01,.995)],16,(x,TB-.8,0)),0x5a3320,ao=False)
+emit('TentRoom','plain',lathe([(.2,.835),(.23,.86),(.01,.85)],24,(0,TB-.55,0)),0xf4ead2)
+emit('TentRoom','plain',join([box((math.cos(a)*r,TB-.55+math.sin(a)*r,.9+h),(.09,.09,.08),.03,3) for a,r,h in((0,.1,0),(2,.1,0),(4,.1,0),(1,.02,.07))]),0xfffdf8)
+# window with a rolled-up flap, and trees outside (the sky behind it is drawn by the game)
+wx,wz,wr=0,2.75,.92
+emit('TentWindow','plain',facing(lathe([(wr,0),(.01,.001)],40),(0,0,5)),0xffffff,ao=False)
+fr=tube([(wx+math.cos(a)*wr,TB-.05,wz+math.sin(a)*wr) for a in np.linspace(0,2*math.pi,41)],.075,10,False); emit('TentRoom','cloth',fr,0xe0573a,uv=2)
+P('TentRoom','wood',join([box((wx,TB-.05,wz),(.05,.05,wr*2),.015),box((wx,TB-.05,wz),(wr*2,.05,.05),.015)]),0xf6ead2)
+emit('TentRoom','cloth',tube([(-.95,TB-.14,wz+wr+.1),(.95,TB-.14,wz+wr+.1)],.13,14),0xfff0d2,uv=2)
+for s in(-1,1): emit('TentRoom','rope',tube([(s*.6+.0*a,TB-.14+math.cos(a)*.145,wz+wr+.1+math.sin(a)*.145) for a in np.linspace(0,2*math.pi,17)],.02,5,False),0xc9955f,uv=2)
+for x,h in((-.62,.62),(-.3,.8),(.42,.72),(.7,.5)):
+    emit('TentRoom','plain',mesh('tr',[(x-.17,TB-.065,wz-math.sqrt(max(0,wr*wr-x*x))*.96),(x+.17,TB-.065,wz-math.sqrt(max(0,wr*wr-x*x))*.96),(x,TB-.065,wz-.75+h)],[(0,1,2)]),0x3d7a4c,ao=False)
+# treasure map of the island, pinned to the back wall
+mx,mz=-2.35,2.05
+mp=mesh('mp',[(mx-.75+1.5*i/16,TB-.09-.02*math.sin(i*.7),mz-.5+1.0*j/12) for j in range(13) for i in range(17)],[(j*17+i,j*17+i+1,(j+1)*17+i+1,(j+1)*17+i) for j in range(12) for i in range(16)]); mod(mp,'SUBSURF',levels=2,render_levels=2,subdivision_type='SIMPLE')
+def mapc(p,n):
+    x,z=(p[0]-mx)/.75,(p[2]-mz)/.5; r=math.hypot(x*.95,z*1.02)+.09*math.sin(3*math.atan2(z,x)+.6)
+    if abs(x)>.95 or abs(z)>.93: return hexc(0xc79a5c)
+    if abs(z-.12-.1*math.sin(x*3))<.06 and r<.82: return hexc(0x4aa9c4)
+    if min(abs((x-.42)-(z+.42)),abs((x-.42)+(z+.42)))<.05 and math.hypot(x-.42,z+.42)<.17: return hexc(0xe3202c)
+    if abs(z+.1+.35*x)<.03 and -.55<x<.3 and int((x+2)*12)%2: return hexc(0x7a3b1e)
+    return hexc(0x7fb86a) if r<.72 else hexc(0xf3dfae) if r<.82 else hexc(0x9fd6dc)
+emit('TentRoom','plain',facing(mp,(mx,-3,mz)),mapc,ao=False,sharp=0)
+for x in(-.7,.7): emit('TentRoom','gloss',ball((mx+x,TB-.13,mz+.45),.045,10),0xe3202c,ao=False)
+# pennants along the other side of the back wall
+emit('TentRoom','rope',tube([(1.35+2.6*t,TB-.1,2.75-.75*t-.22*math.sin(math.pi*t)) for t in np.linspace(0,1,14)],.014,5),0xe6d2a4,uv=2,ao=False)
+for k in range(6):
+    t=(k+.5)/6; x=1.35+2.6*t; z=2.75-.75*t-.22*math.sin(math.pi*t); emit('TentRoom','cloth',facing(mesh('pn',[(x-.17,TB-.11,z+.04),(x+.17,TB-.11,z-.05),(x,TB-.11,z-.38)],[(0,1,2)]),(x,-3,z)),[0xe0573a,0xffc94a,0x1f98a5][k%3],uv=2,ao=False)
+# backpacks by the left wall
+for x,y,cc,a in((-4.2,2.95,0x1f98a5,12),(-4.35,1.75,0xe0573a,64)):
+    parts=[('cloth',box((0,0,.5),(.72,.42,.9),.13,4),cc,1),('cloth',box((0,-.03,.93),(.76,.5,.26),.1,4),cc,1.25),('cloth',box((0,-.27,.36),(.5,.16,.36),.06,3),cc,.82),('cloth',tube([(-.46,0,1.17),(.46,0,1.17)],.14,16),0xe9cf9a,1)]+[('leather',box((s*.2,-.36,.62),(.06,.03,.4),.01),0x7a4a2a,1) for s in(-1,1)]
+    for m,q,c,k in parts: q.data.transform(Matrix.Translation((x,y,0))@R('Z',a)); emit('TentRoom',m,q,lambda p,n,c=hexc(c)*k:c,uv=2)
+# guitar leaning on the back wall
+G=Matrix.Translation((4.25,3.1,.1))@R('Z',-22)@R('X',-13)
+for m,q,c in[('gloss',blend([ball((0,0,.42),(.42,.12,.4)),ball((0,0,.98),(.31,.12,.3))],.025,4,1400),0xe0913f),('gloss',lathe([(.13,0),(.01,.01)],24),0x2a1610),('wood',box((0,-.06,1.6),(.12,.08,1.1),.02),0x5a3a26),('wood',box((0,-.05,2.22),(.2,.07,.28),.03),0x5a3a26),('wood',box((0,-.15,.3),(.3,.05,.06),.01),0x5a3a26)]:
+    if c==0x2a1610: q.data.transform(Matrix.Translation((0,-.125,.82))@R('X',90))
+    q.data.transform(G); emit('TentRoom',m,q,c)
+for k in range(4): q=tube([(-.045+k*.03,-.17,.3),(-.04+k*.027,-.115,2.2)],.006,4); q.data.transform(G); emit('TentRoom','plain',q,0xfff6dd,ao=False)
+# camp stove with a kettle on a low box
+P('TentRoom','wood',join([plank((4.15,1.55,.13+k*.22),(.9,.8,.19)) for k in range(2)]),0x9a6b43,uv=1)
+emit('TentRoom','metalDark',lathe([(.3,.48),(.3,.6),(.22,.62),(.2,.68),(.01,.68)],24,(4.15,1.55,0)),0x3f6f5a)
+emit('TentRoom','gloss',lathe([(.24,.7),(.29,.76),(.27,.95),(.15,1.07),(.05,1.09),(.045,1.14),(.01,1.16)],28,(4.15,1.55,0)),0xffc94a)
+emit('TentRoom','gloss',tube([(3.93,1.5,.86),(3.78,1.46,.95),(3.72,1.44,1.05)],[.06,.045,.035],10),0xffc94a); emit('TentRoom','metalDark',tube([(4.15+.25*math.cos(a),1.55,1.0+.3*math.sin(a)) for a in np.linspace(.35,math.pi-.35,14)],.02,6),0x2b2320)
+# cooler box, boots and a torch
+emit('TentRoom','gloss',box((-4.25,.3,.3),(.95,.7,.58),.07,3),0x3f8fc8); emit('TentRoom','gloss',box((-4.25,.3,.64),(1.0,.75,.14),.05,3),0xfffaf0); emit('TentRoom','plain',tube([(-4.65,-.07,.48),(-4.55,-.14,.62),(-3.95,-.14,.62),(-3.85,-.07,.48)],.025,6),0xfffaf0)
+for k in(0,1): emit('TentRoom','leather',blend([box((3.95+k*.36,.42,.27),(.24,.28,.5),.07,3),box((3.95+k*.36,.26,.12),(.25,.5,.22),.09,3)],.025,3,700),0xb5713a,uv=2); emit('TentRoom','plain',box((3.95+k*.36,.26,.03),(.28,.55,.06),.02),0x3a2a22)
+emit('TentRoom','gloss',tube([(-.45,TB-.5,.88),(-.45,TB-.28,.88)],[.05,.05],12),0xe0573a); emit('TentRoom','metal',tube([(-.45,TB-.62,.88),(-.45,TB-.5,.88)],[.075,.05],14),0xd0d4d8)
+# lantern: hangs from its ring at 0
+emit('TentLantern','rope',tube([(0,0,.95),(0,0,-.02)],.018,6),0xd8bd8a,uv=2,ao=False)
+emit('TentLantern','metalDark',tube([(math.cos(a)*.27,0,-.32+math.sin(a)*.3) for a in np.linspace(0,math.pi,15)],.018,6),0x2f4f4a)
+emit('TentLantern','metalDark',lathe([(.05,-.12),(.11,-.17),(.29,-.27),(.29,-.32),(.2,-.33)],24),0x2f6f6a); emit('TentLantern','metalDark',lathe([(.2,-.78),(.29,-.79),(.29,-.87),(.24,-.9),(.01,-.9)],24),0x2f6f6a)
+emit('TentLantern','window',lathe([(.18,-.33),(.225,-.45),(.225,-.66),(.18,-.78)],24),0xffffff,ao=False)
+for k in range(4): a=k*math.pi/2+.4; emit('TentLantern','metalDark',tube([(math.cos(a)*.24,math.sin(a)*.24,-.32),(math.cos(a)*.24,math.sin(a)*.24,-.8)],.013,5),0x2f6f6a,ao=False)
+# string of little lights down both sides of the roof
+bp=[]
+for s in(-1,1):
+    pt=lambda t:(s*(2.75-.15*math.sin(t*9)),TB-.35-6.6*t,3.42-.2*abs(math.sin(t*math.pi*5)))
+    emit('TentRoom','plain',tube([pt(t) for t in np.linspace(0,1,60)],.012,5),0x4a4038,ao=False)
+    for k in range(11): x,y,z=pt((k+.5)/11); bp.append(ball((x,y,z-.075),(.055,.055,.08),10))
+emit('TentBulbs','window',join(bp),0xffffff,ao=False)
+# blanket pulled over someone asleep, in white so that the game can tint it; origin at the bed's middle on the floor
+bl=box((0,-.6,.86),(1.62,1.65,.66),.27,6); mod(bl,'SUBSURF',levels=1,render_levels=1,subdivision_type='SIMPLE')
+for v in bl.data.vertices:
+    k=max(0,min(1,(v.co.z-.6)/.55)); t=(v.co.y+1.42)/1.64; v.co.z+=k*(-.16+.5*t)*(1-.35*(v.co.x/.81)**2)
+    if v.co.z<.72: v.co.x*=1.06
+    v.co.z+=.03*math.sin(v.co.x*5+v.co.y*3)
+emit('TentQuilt','cloth',bl,lambda p,n:hexc(0xffffff) if (int((p[0]+9)/.3)+int((p[1]+9)/.3))%2 else hexc(0xd8d8d8),uv=1.2)
+emit('TentQuilt','cloth',tube([(-.78,.16,1.12),(-.5,.19,1.37),(0,.2,1.5),(.5,.19,1.37),(.78,.16,1.12)],.09,10),0xffffff,uv=1.2)
+# closed eyelids, placed in the head's own space
+for K,(ex,ey,ez),cc in(('Cat',(.175,-.352,.055),0xe8a35a),('Dog',(.165,-.345,.075),0xd9b98a)):
+    for s in(-1,1):
+        emit(K+'Lids','plain',ball((s*ex,ey+.004,ez),(.102,.082,.115),20,rot=R('Z',s*-16)),cc,ao=False,sharp=0)
+        emit(K+'Lids','plain',tube([(s*ex+.085*math.cos(a),ey-.078+.03*abs(math.cos(a)),ez-.005+.045*math.sin(a)) for a in np.linspace(math.pi,2*math.pi,11)],.011,6),0x2a1610,ao=False)
 
 # ---------- textures (tileable) ----------
 def fbm(n,f0,oct=5,ax=(1,1),seed=0):
