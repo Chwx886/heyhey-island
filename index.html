@@ -330,7 +330,7 @@ function burst(x,y,z,n,v,c){const k=new T.Color(c);if(v<5){k.multiplyScalar(.28)
 
 /* ---------- kitten and puppy ---------- */
 const shT=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),q=g.createRadialGradient(32,32,4,32,32,32);q.addColorStop(0,'rgba(0,0,0,.75)');q.addColorStop(.5,'rgba(0,0,0,.4)');q.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=q;g.fillRect(0,0,64,64);return new T.CanvasTexture(c)})();
-function animal(kind){const g=new T.Group(),L={live:1};model(kind+'Body',g,0,0,0,L);const head=model(kind+'Head',g,0,1.42,0,L);
+function animal(kind){const g=new T.Group(),L={live:1};model(kind+'Body',g,0,0,0,L);const head=model(kind+'Head',g,0,1.42,0,L);if(kind==='Dog')model('DogFlower',head,0,0,0,L);
  const legs=[-1,1].map(s=>model(kind+'Leg',g,s*.15,.4,0,L)),arms=[-1,1].map(s=>{const a=model(kind+'Arm',g,s*.28,.97,0,L);a.rotation.z=s*.3;return a});
  const tail=model(kind+'Tail',g,0,.5,-.2,L);
  const sh=add(new T.CircleGeometry(.85,24),new T.MeshBasicMaterial({map:shT,transparent:true,depthWrite:false,toneMapped:false}),0,0,0,S,false);sh.rotation.x=-Math.PI/2;S.add(g);
@@ -683,7 +683,7 @@ let envK=-1,nightK=0;{const p=new T.PMREMGenerator(R),e=new T.Scene();sky.positi
 /* ---------- inside the tent ----------
    Its own little scene. Players keep island coordinates around the tent, so distances and shouts still make sense.
    p.tin: 1 inside. p.bed: 0 or 1 while asleep, else -1. */
-const TS=new T.Scene(),FY=H(...TENT),TQ=[0x1f98a5,0xe0573a];TS.environment=S.environment;TS.background=new T.Color(0x3a241a);
+const TS=new T.Scene(),FY=H(...TENT),TQ=[0xf27fae,0xa050c8];TS.environment=S.environment;TS.background=new T.Color(0x3a241a);
 const room3=new T.Group();room3.position.set(TENT[0],FY,TENT[1]);TS.add(room3);
 const inR=(k,x=0,y=0,z=0,o={})=>model(k,room3,x,y,z,{live:1,...o});
 const glowM=new T.MeshBasicMaterial({color:0xffd98a,toneMapped:false}),bulbM=new T.MeshBasicMaterial({color:0xffe2a0,toneMapped:false}),paneM=new T.MeshBasicMaterial({color:0xbfe8ff,toneMapped:false});

@@ -211,7 +211,7 @@ def animal(K):
     def sco(p,n): 
         return sc*(1.0 if math.sin(math.atan2(p[1],p[0])*14 if p[2]>1.0 else p[2]*60)<.55 else 1.45 if cat else 1.3)
     emit(K+'Body','cloth',rough(s1,.012,9),sco,uv=3,sharp=0); emit(K+'Body','cloth',s2,sco,uv=3,sharp=0)
-    pc=hexc(0x2f6f8f) if cat else hexc(0xa5402b); le=0x7a4a2a
+    pc=hexc(0x2f6f8f) if cat else hexc(0x9048c0); le=0x7a4a2a
     pk=box((0,.38,.78),(.46,.24,.48),.08,4); fl=box((0,.4,.95),(.48,.27,.18),.06,4); po=box((0,.52,.68),(.3,.09,.2),.035,3)
     emit(K+'Body','cloth',pk,lambda p,n:pc,uv=3,occ=[fl,po]); emit(K+'Body','cloth',fl,lambda p,n:pc*1.18,uv=3); emit(K+'Body','cloth',po,lambda p,n:pc*.88,uv=3)
     rl=tube([(-.27,.4,1.1),(.27,.4,1.1)],.085,16); emit(K+'Body','cloth',mod(rl,'BEVEL',width=.02,segments=2),0xe9cf9a,uv=3)
@@ -375,7 +375,7 @@ for y in(1.95,): emit('Tent','cloth',mesh('bk',[(-1.95,y,0),(1.95,y,0),(0,y,2.38
 emit('Tent','cloth',mesh('bk2',[(-1.95,1.94,0),(1.95,1.94,0),(0,1.94,2.38)],[(2,1,0)]),0x7d2d1f,uv=1.5,ao=False)
 for s in(-1,1): emit('Tent','cloth',tube([(s*.25,-2.05,2.0),(s*.95,-2.12,.95),(s*1.75,-2.05,.1)],[.05,.13,.05],8),0xf6e7cb,uv=1.5)
 P('Tent','wood',tube([(0,-2.3,2.42),(0,2.3,2.42)],.05,8),0x7a5233); P('Tent','wood',tube([(0,-2.05,0),(0,-2.05,2.55)],.055,8),0x7a5233)
-for s,c in((-1,0x1f98a5),(1,0xe0573a)): emit('Tent','cloth',box((s*.72,.75,.14),(.8,1.9,.2),.07,3),c,uv=1.5); emit('Tent','cloth',box((s*.72,1.45,.28),(.6,.35,.16),.07,3),0xfaf0dc,uv=1.5)
+for s,c in((-1,0xf27fae),(1,0xa050c8)): emit('Tent','cloth',box((s*.72,.75,.14),(.8,1.9,.2),.07,3),c,uv=1.5); emit('Tent','cloth',box((s*.72,1.45,.28),(.6,.35,.16),.07,3),0xfaf0dc,uv=1.5)
 emit('Tent','cloth',box((0,-.1,.02),(3.2,3.8,.04),0),0x6f9a8e,uv=1.5,ao=False)
 # campfire
 for k in range(9):
@@ -502,7 +502,7 @@ def rugc(p,n):
     return hexc(0xfff4dc) if r>.36 else hexc(0xe0573a)
 rg=lathe([(1,0),(1,.035)]+[(1-k/22,.045) for k in range(1,22)]+[(.004,.045)],72); rg.data.transform(Matrix.Translation((0,-1.3,0))@Matrix.Diagonal((2.9,1.55,1,1))); emit('TentRoom','cloth',rg,rugc,uv=2,ao=False)
 # two camp beds: wood frame, mattress, pillow, folded blanket at the foot
-for s,bc_,b2 in((-1,0x1f98a5,0x8fd6d8),(1,0xe0573a,0xffc3a8)):
+for s,bc_,b2 in((-1,0xf27fae,0xffd3e2),(1,0xa050c8,0xe0bff0)):
     x=s*1.95; Y=2.15
     P('TentRoom','wood',join([plank((x+q*.86,Y,.33),(.12,2.95,.16)) for q in(-1,1)]+[plank((x,Y+q*1.45,.33),(1.8,.12,.16)) for q in(-1,1)]+[tube([(x+q*.84,Y+w*1.43,0),(x+q*.84,Y+w*1.43,1.05 if w>0 else .55)],.07,10) for q in(-1,1) for w in(-1,1)]),0xb98452,uv=.8)
     P('TentRoom','wood',plank((x,Y+1.45,.82),(1.62,.08,.34)),0xc9955f,uv=.8)
@@ -542,7 +542,7 @@ emit('TentRoom','rope',tube([(1.35+2.6*t,TB-.1,2.75-.75*t-.22*math.sin(math.pi*t
 for k in range(6):
     t=(k+.5)/6; x=1.35+2.6*t; z=2.75-.75*t-.22*math.sin(math.pi*t); emit('TentRoom','cloth',facing(mesh('pn',[(x-.17,TB-.11,z+.04),(x+.17,TB-.11,z-.05),(x,TB-.11,z-.38)],[(0,1,2)]),(x,-3,z)),[0xe0573a,0xffc94a,0x1f98a5][k%3],uv=2,ao=False)
 # backpacks by the left wall
-for x,y,cc,a in((-4.2,2.95,0x1f98a5,12),(-4.35,1.75,0xe0573a,64)):
+for x,y,cc,a in((-4.2,2.95,0x1f98a5,12),(-4.35,1.75,0x9048c0,64)):
     parts=[('cloth',box((0,0,.5),(.72,.42,.9),.13,4),cc,1),('cloth',box((0,-.03,.93),(.76,.5,.26),.1,4),cc,1.25),('cloth',box((0,-.27,.36),(.5,.16,.36),.06,3),cc,.82),('cloth',tube([(-.46,0,1.17),(.46,0,1.17)],.14,16),0xe9cf9a,1)]+[('leather',box((s*.2,-.36,.62),(.06,.03,.4),.01),0x7a4a2a,1) for s in(-1,1)]
     for m,q,c,k in parts: q.data.transform(Matrix.Translation((x,y,0))@R('Z',a)); emit('TentRoom',m,q,lambda p,n,c=hexc(c)*k:c,uv=2)
 # guitar leaning on the back wall
@@ -581,6 +581,14 @@ for v in bl.data.vertices:
     v.co.z+=.03*math.sin(v.co.x*5+v.co.y*3)
 emit('TentQuilt','cloth',bl,lambda p,n:hexc(0xffffff) if (int((p[0]+9)/.3)+int((p[1]+9)/.3))%2 else hexc(0xd8d8d8),uv=1.2)
 emit('TentQuilt','cloth',tube([(-.78,.16,1.12),(-.5,.19,1.37),(0,.2,1.5),(.5,.19,1.37),(.78,.16,1.12)],.09,10),0xffffff,uv=1.2)
+# little pink flower the puppy wears by its ear, in the head's own space
+F=Matrix.Translation((.2,-.2,.405))@R('Y',26)@R('X',36)
+def petal(a):
+    q=ball((.1,0,.012),(.088,.07,.026),16,rot=R('Y',-16)); q.data.transform(F@Matrix.Rotation(a,4,'Z')); return q
+emit('DogFlower','plain',join([petal(k*2*math.pi/5) for k in range(5)]),0xff7fb2,ao=False,sharp=0)
+q=ball((0,0,.03),(.052,.052,.034),16); q.data.transform(F); emit('DogFlower','plain',q,0xffd23f,ao=False,sharp=0)
+for s in(-1,1):
+    q=ball((s*.13,.09,-.02),(.075,.036,.012),12,rot=R('Z',s*35)); q.data.transform(F); emit('DogFlower','plain',q,0x5fae3f,ao=False,sharp=0)
 # closed eyelids, placed in the head's own space
 for K,(ex,ey,ez),cc in(('Cat',(.175,-.352,.055),0xe8a35a),('Dog',(.165,-.345,.075),0xd9b98a)):
     for s in(-1,1):
