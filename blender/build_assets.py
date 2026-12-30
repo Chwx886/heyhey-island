@@ -545,12 +545,11 @@ for k in range(6):
 for x,y,cc,a in((-4.2,2.95,0x1f98a5,12),(-4.35,1.75,0x9048c0,64)):
     parts=[('cloth',box((0,0,.5),(.72,.42,.9),.13,4),cc,1),('cloth',box((0,-.03,.93),(.76,.5,.26),.1,4),cc,1.25),('cloth',box((0,-.27,.36),(.5,.16,.36),.06,3),cc,.82),('cloth',tube([(-.46,0,1.17),(.46,0,1.17)],.14,16),0xe9cf9a,1)]+[('leather',box((s*.2,-.36,.62),(.06,.03,.4),.01),0x7a4a2a,1) for s in(-1,1)]
     for m,q,c,k in parts: q.data.transform(Matrix.Translation((x,y,0))@R('Z',a)); emit('TentRoom',m,q,lambda p,n,c=hexc(c)*k:c,uv=2)
-# guitar leaning on the back wall
-G=Matrix.Translation((4.25,3.1,.1))@R('Z',-22)@R('X',-13)
+# guitar on its own, to pick up; origin at its foot, strings toward -y
 for m,q,c in[('gloss',blend([ball((0,0,.42),(.42,.12,.4)),ball((0,0,.98),(.31,.12,.3))],.025,4,1400),0xe0913f),('gloss',lathe([(.13,0),(.01,.01)],24),0x2a1610),('wood',box((0,-.06,1.6),(.12,.08,1.1),.02),0x5a3a26),('wood',box((0,-.05,2.22),(.2,.07,.28),.03),0x5a3a26),('wood',box((0,-.15,.3),(.3,.05,.06),.01),0x5a3a26)]:
     if c==0x2a1610: q.data.transform(Matrix.Translation((0,-.125,.82))@R('X',90))
-    q.data.transform(G); emit('TentRoom',m,q,c)
-for k in range(4): q=tube([(-.045+k*.03,-.17,.3),(-.04+k*.027,-.115,2.2)],.006,4); q.data.transform(G); emit('TentRoom','plain',q,0xfff6dd,ao=False)
+    emit('Guitar',m,q,c)
+for k in range(4): q=tube([(-.045+k*.03,-.17,.3),(-.04+k*.027,-.115,2.2)],.006,4); emit('Guitar','plain',q,0xfff6dd,ao=False)
 # camp stove with a kettle on a low box
 P('TentRoom','wood',join([plank((4.15,1.55,.13+k*.22),(.9,.8,.19)) for k in range(2)]),0x9a6b43,uv=1)
 emit('TentRoom','metalDark',lathe([(.3,.48),(.3,.6),(.22,.62),(.2,.68),(.01,.68)],24,(4.15,1.55,0)),0x3f6f5a)
@@ -558,7 +557,7 @@ emit('TentRoom','gloss',lathe([(.24,.7),(.29,.76),(.27,.95),(.15,1.07),(.05,1.09
 emit('TentRoom','gloss',tube([(3.93,1.5,.86),(3.78,1.46,.95),(3.72,1.44,1.05)],[.06,.045,.035],10),0xffc94a); emit('TentRoom','metalDark',tube([(4.15+.25*math.cos(a),1.55,1.0+.3*math.sin(a)) for a in np.linspace(.35,math.pi-.35,14)],.02,6),0x2b2320)
 # cooler box, boots and a torch
 emit('TentRoom','gloss',box((-4.25,.3,.3),(.95,.7,.58),.07,3),0x3f8fc8); emit('TentRoom','gloss',box((-4.25,.3,.64),(1.0,.75,.14),.05,3),0xfffaf0); emit('TentRoom','plain',tube([(-4.65,-.07,.48),(-4.55,-.14,.62),(-3.95,-.14,.62),(-3.85,-.07,.48)],.025,6),0xfffaf0)
-for k in(0,1): emit('TentRoom','leather',blend([box((3.95+k*.36,.42,.27),(.24,.28,.5),.07,3),box((3.95+k*.36,.26,.12),(.25,.5,.22),.09,3)],.025,3,700),0xb5713a,uv=2); emit('TentRoom','plain',box((3.95+k*.36,.26,.03),(.28,.55,.06),.02),0x3a2a22)
+for k in(0,1): emit('TentRoom','leather',blend([box((-4.45+k*.36,-.62,.27),(.24,.28,.5),.07,3),box((-4.45+k*.36,-.78,.12),(.25,.5,.22),.09,3)],.025,3,700),0xb5713a,uv=2); emit('TentRoom','plain',box((-4.45+k*.36,-.78,.03),(.28,.55,.06),.02),0x3a2a22)
 emit('TentRoom','gloss',tube([(-.45,TB-.5,.88),(-.45,TB-.28,.88)],[.05,.05],12),0xe0573a); emit('TentRoom','metal',tube([(-.45,TB-.62,.88),(-.45,TB-.5,.88)],[.075,.05],14),0xd0d4d8)
 # lantern: hangs from its ring at 0
 emit('TentLantern','rope',tube([(0,0,.95),(0,0,-.02)],.018,6),0xd8bd8a,uv=2,ao=False)
@@ -581,14 +580,21 @@ for v in bl.data.vertices:
     v.co.z+=.03*math.sin(v.co.x*5+v.co.y*3)
 emit('TentQuilt','cloth',bl,lambda p,n:hexc(0xffffff) if (int((p[0]+9)/.3)+int((p[1]+9)/.3))%2 else hexc(0xd8d8d8),uv=1.2)
 emit('TentQuilt','cloth',tube([(-.78,.16,1.12),(-.5,.19,1.37),(0,.2,1.5),(.5,.19,1.37),(.78,.16,1.12)],.09,10),0xffffff,uv=1.2)
-# little pink flower the puppy wears by its ear, in the head's own space
-F=Matrix.Translation((.2,-.2,.405))@R('Y',26)@R('X',36)
-def petal(a):
-    q=ball((.1,0,.012),(.088,.07,.026),16,rot=R('Y',-16)); q.data.transform(F@Matrix.Rotation(a,4,'Z')); return q
-emit('DogFlower','plain',join([petal(k*2*math.pi/5) for k in range(5)]),0xff7fb2,ao=False,sharp=0)
-q=ball((0,0,.03),(.052,.052,.034),16); q.data.transform(F); emit('DogFlower','plain',q,0xffd23f,ao=False,sharp=0)
-for s in(-1,1):
-    q=ball((s*.13,.09,-.02),(.075,.036,.012),12,rot=R('Z',s*35)); q.data.transform(F); emit('DogFlower','plain',q,0x5fae3f,ao=False,sharp=0)
+# girls wear a pink flower and long lashes, boys a blue cap; in the head's own space
+for K,(ex,ey,ez),fp,(cx,cz,cr) in(('Cat',(.175,-.352,.055),(.2,-.27,.34),(0,.42,.21)),('Dog',(.165,-.345,.075),(.2,-.2,.405),(0,.42,.26))):
+    F=Matrix.Translation(fp)@R('Y',26)@R('X',36 if K=='Dog' else 52)
+    def put_on(m,q,c): q.data.transform(F); emit(K+'Girl',m,q,c,ao=False,sharp=0)
+    for k in range(5):
+        q=ball((.1,0,.012),(.088,.07,.026),16,rot=R('Y',-16)); q.data.transform(Matrix.Rotation(k*2*math.pi/5,4,'Z')); put_on('plain',q,0xff7fb2)
+    put_on('plain',ball((0,0,.03),(.052,.052,.034),16),0xffd23f)
+    for s in(-1,1): put_on('plain',ball((s*.13,.09,-.02),(.075,.036,.012),12,rot=R('Z',s*35)),0x5fae3f)
+    for s in(-1,1):
+        for d in(28,54,80):
+            c,n=math.cos(math.radians(d)),math.sin(math.radians(d)); emit(K+'Girl','plain',tube([(s*(ex+.088*c),ey-.035,ez+.1*n),(s*(ex+.115*c),ey-.075,ez+.128*n),(s*(ex+.15*c),ey-.09,ez+.172*n)],[.011,.009,.003],6),0x1c100b,ao=False)
+    C=Matrix.Translation((cx,-.07,cz))@R('X',6)
+    dome=ball((0,0,0),(cr,cr*1.02,cr*.86),32); dome.data.transform(C); emit(K+'Boy','cloth',dome,lambda p,n:hexc(0x2f7fe0) if int((math.atan2(p[1]+.05,p[0])+math.pi)/(2*math.pi)*5.999)%2 else hexc(0x4a9af0),uv=3,ao=False,sharp=0)
+    brim=ball((0,-cr*1.3,.0),(cr*.9,cr*.85,.03),24); brim.data.transform(C); emit(K+'Boy','cloth',brim,0xffc93f,uv=3,ao=False,sharp=0)
+    q=ball((0,0,cr*.86),(.035,.035,.025),12); q.data.transform(C); emit(K+'Boy','plain',q,0xffc93f,ao=False)
 # closed eyelids, placed in the head's own space
 for K,(ex,ey,ez),cc in(('Cat',(.175,-.352,.055),0xe8a35a),('Dog',(.165,-.345,.075),0xd9b98a)):
     for s in(-1,1):
